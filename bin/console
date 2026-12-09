@@ -1,0 +1,120 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+/*
+ * Command line tasks.  Usage:  php bin/console <command> [args]
+ *
+ *   migrate                 Create / upgrade database tables and sync the resource catalog
+ *   cron                    Run reminders, finish background reports, clean up (every 15 min)
+ *   user:admin <email>      Give an existing account admin rights
+ *   user:create <email> <name>  Create an account (asks for a password) — e.g. your admin
+ *   resources:sync          Re-import database/resources.php
+ *   resources:check         Check every resource link and report broken ones
+ *   vapid:generate          Print a new VAPID key pair for .env
+ *   key:generate            Print a random APP_KEY
+ *   push:test <email>       Queue a test notification and push it to that user's devices
+ *   ai:test                 Send a tiny request to the configured AI provider
+ */
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+
+require dirname(__DIR__) . '/src/bootstrap.php';
+
+use App\AI\AiManager;
+use App\Core\Auth;
+use App\Core\DB;
+use App\Services\Cron;
+use App\Services\ResourceCatalog;
+use App\Services\WebPush;
+
+$cmd = $argv[1] ?? 'help';
+$arg = $argv[2] ?? null;
+
+function out(string $s = ''): void { fwrite(STDOUT, $s . PHP_EOL); }
+function fail(string $s): never { fwrite(STDERR, $s . PHP_EOL); exit(1); }
+
+switch ($cmd) {
+    case 'migrate':
+        foreach (App\Core\Migrator::run() as $line) {
+            out($line);
+        }
+        break;
+
+    case 'cron':
+        $res = Cron::run();
+        if (($argv[2] ?? '') === '-v') {
+            out(json_encode($res, JSON_PRETTY_PRINT));
+        }
+        break;
+
+    case 'user:create':
+        $email = strtolower(trim((string) $arg));
+        $name = trim((string) ($argv[3] ?? 'Admin'));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            fail('Usage: php bin/console user:create you@example.com "Your Name"');
+        }
+        if (DB::value('SELECT id FROM users WHERE email = ?', [$email])) {
+            fail('That email already has an account.');
+        }
+        fwrite(STDOUT, 'Password (input hidden): ');
+        @system('stty -echo');
+        $pw = trim((string) fgets(STDIN));
+        @system('stty echo');
+        out();
+        if ($p = Auth::passwordProblem($pw, $email)) {
+            fail($p);
+        }
+        DB::insert('users', ['email' => $email, 'password_hash' => Auth::hash($pw), 'name' => mb_substr($name, 0, 100), 'role' => 'user', 'email_verified_at' => now_utc(), 'created_at' => now_utc(), 'updated_at' => now_utc()]);
+        out("Created $email. Make it an admin with: php bin/console user:admin $email");
+        break;
+
+    case 'user:admin':
+        $n = DB::run("UPDATE users SET role = 'admin' WHERE email = ?", [strtolower(trim((string) $arg))])->rowCount();
+        out($n ? "$arg is now an admin." : 'No account with that email.');
+        break;
+
+    case 'resources:sync':
+        [$a, $u, $d] = ResourceCatalog::sync();
+        out("Resource catalog: $a added, $u updated, $d deactivated.");
+        break;
+
+    case 'resources:check':
+        $bad = ResourceCatalog::checkLinks(static fn ($slug, $status) => out(str_pad((string) $status, 5) . $slug));
+        out($bad ? count($bad) . ' link(s) need attention: ' . implode(', ', array_keys($bad)) : 'All links OK.');
+        break;
+
+    case 'vapid:generate':
+        $k = WebPush::generateKeys();
+        out('VAPID_PUBLIC_KEY=' . $k['public']);
+        out('VAPID_PRIVATE_KEY_PEM_B64=' . base64_encode($k['private_pem']));
+        break;
+
+    case 'key:generate':
+        out('APP_KEY=' . bin2hex(random_bytes(32)));
+        break;
+
+    case 'push:test':
+        $u = DB::one('SELECT id FROM users WHERE email = ?', [strtolower(trim((string) $arg))]);
+        if (!$u) {
+            fail('No account with that email.');
+        }
+        DB::insert('notifications', ['user_id' => $u['id'], 'title' => 'Test notification', 'body' => 'Push notifications are working 🎉', 'url' => '/dashboard', 'created_at' => now_utc()]);
+        out('Delivered to ' . WebPush::notifyUser((int) $u['id']) . ' device(s).');
+        break;
+
+    case 'ai:test':
+        foreach (AiManager::status() as $p) {
+            out(sprintf('%-9s %-11s %-40s %s', $p['role'], $p['name'], $p['model'], $p['configured'] ? 'configured' : 'NOT CONFIGURED'));
+        }
+        $res = AiManager::json('Reply with JSON only.', 'Return {"ok": true, "word": "<one word greeting>"}', static fn (array $d) => $d, ['purpose' => 'test', 'max_tokens' => 400], null, null);
+        out('Response from ' . $res['provider'] . ': ' . json_encode($res['data']));
+        break;
+
+    default:
+        $doc = (string) file_get_contents(__FILE__);
+        preg_match('#/\*(.*?)\*/#s', $doc, $m);
+        out(trim(preg_replace('/^\s*\* ?/m', '', $m[1] ?? '') ?? ''));
+}

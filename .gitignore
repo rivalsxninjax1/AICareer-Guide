@@ -1,0 +1,13 @@
+/.env
+/vendor/
+/storage/logs/*
+/storage/sessions/*
+/storage/cache/*
+/storage/keys/*
+!/storage/**/.gitkeep
+/tests/.tmp/
+.DS_Store
+__MACOSX/
+.idea/
+.vscode/
+*.code-workspace

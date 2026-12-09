@@ -1,178 +1,110 @@
-
-
-🧠 AICareer-Guide
-
-Your AI-powered career assistant built with PHP.
-This guide will show you exactly how to install and run it step-by-step — even if you’ve never used Git or PHP before.
-
-⸻
-
-🪄 Table of Contents
-	1.	What You’ll Need
-	2.	How to Download the Project
-	3.	How to Install XAMPP (or similar)
-	4.	How to Set Up the Project in XAMPP
-	5.	How to Configure the Database (if used)
-	6.	How to Run the Project
-	7.	Troubleshooting
-
-⸻
-
-🧩 1. What You’ll Need
-
-✅ Installed tools
-	•	Git → to download the project.
-👉 Download Git here
-	•	XAMPP (recommended) or any local PHP server → to run PHP and MySQL.
-👉 Download XAMPP here
-
-✅ Minimum requirements
-	•	PHP 8.0 or above
-	•	MySQL (usually included in XAMPP)
-	•	Browser (Chrome, Edge, Firefox, etc.)
-
-⸻
-
-💾 2. How to Download the Project
-
-Option 1 — Using Git (recommended)
-	1.	Open Command Prompt (Windows) or Terminal (Mac/Linux).
-	2.	Navigate to your htdocs folder inside XAMPP (that’s where local websites live).
-	•	On Windows:
-
-cd C:\xampp\htdocs
-
-
-	•	On macOS:
-
-cd /Applications/XAMPP/xamppfiles/htdocs
-
-
-	3.	Clone the project:
-
-git clone https://github.com/rivalsxninjax1/AICareer-Guide.git
-
-
-	4.	Once done, you’ll see a new folder:
-
-C:\xampp\htdocs\AICareer-Guide
-
-
-
-⸻
-
-Option 2 — Manual Download
-	1.	Visit the GitHub page:
-👉 https://github.com/rivalsxninjax1/AICareer-Guide
-	2.	Click the green Code button → choose Download ZIP.
-	3.	Extract the ZIP file.
-	4.	Move the extracted folder to your XAMPP htdocs directory:
-
-C:\xampp\htdocs\AICareer-Guide
-
-
-
-⸻
-
-⚙️ 3. How to Install XAMPP (or similar)
-	1.	Download and install XAMPP from https://www.apachefriends.org.
-	2.	Open the XAMPP Control Panel.
-	3.	Click Start next to:
-	•	Apache
-	•	MySQL
-
-You should see both turning green (running).
-
-⸻
-
-🧠 4. How to Set Up the Project in XAMPP
-
-Once Apache and MySQL are running:
-	1.	Open your browser.
-	2.	Go to:
-
-http://localhost/AICareer-Guide
-
-
-	3.	If everything’s okay, you should see your project’s homepage or setup screen.
-
-If not, make sure:
-	•	The folder name in htdocs exactly matches the URL (AICareer-Guide).
-	•	Apache is running.
-
-⸻
-
-🗄️ 5. How to Configure the Database (if your project uses one)
-
-Skip this if your project doesn’t use a database.
-But if it includes an .sql file (like database.sql), follow these steps carefully.
-
-	1.	Open phpMyAdmin
-	•	Go to: http://localhost/phpmyadmin
-	2.	Create a new database
-	•	Click New → enter database name (e.g., ai_career_guide) → click Create.
-	3.	Import the database file
-	•	Go to the Import tab.
-	•	Click Choose File and select database.sql from your project folder.
-	•	Click Go.
-	4.	Edit your project’s database configuration file (usually config.php, .env, or inside a folder like /includes or /config).
-Set these values:
-
-<?php
-$host = "localhost";
-$user = "root";
-$pass = "";
-$dbname = "ai_career_guide";
-?>
-
-💡 By default, XAMPP’s MySQL has no password for the root user.
-
-⸻
-
-🚀 6. How to Run the Project
-	1.	Make sure Apache and MySQL are running in XAMPP.
-	2.	Open your browser and type:
-
-http://localhost/AICareer-Guide
-
-
-	3.	Press Enter — your project should appear! 🎉
-
-⸻
-
-🧯 7. Troubleshooting
-
-Problem	Possible Cause	Fix
-“Object not found”	Wrong folder name or path	Make sure folder is inside htdocs and name matches the URL
-“Database connection failed”	Wrong DB name/user/password	Check config.php or .env file
-“Port 80 busy”	Another program using port 80	Stop Skype, IIS, or change Apache port in XAMPP config
-“White/blank page”	PHP error hidden	Enable error reporting: add error_reporting(E_ALL); ini_set('display_errors', 1); at top of your PHP file
-
-
-⸻
-
-🧰 Optional: Use VS Code for Editing
-
-You can open the project in Visual Studio Code:
-
-code C:\xampp\htdocs\AICareer-Guide
-
-Then edit files, run XAMPP, and refresh the browser to see changes instantly.
-
-⸻
-
-🏁 That’s It!
-
-You’ve successfully:
-	1.	Installed XAMPP
-	2.	Cloned or downloaded the project
-	3.	Imported the database
-	4.	Configured PHP files
-	5.	Opened it locally in your browser
-
-✅ You’re ready to use the AICareer-Guide PHP project!
-
-⸻
-
-Would you like me to customize this README for your specific PHP framework (e.g., Laravel, CodeIgniter, or plain core PHP)?
-That way I can tailor the setup steps and configuration section exactly to your project.
+# AICareer Guide
+
+Find out how ready you are for your target tech role, then close the gap.
+
+AICareer Guide reads your **real GitHub activity** and your **LinkedIn export or CV**, gives an
+honest readiness verdict, and turns it into a **week-by-week learning path made only of free
+resources**. You track it like a TryHackMe path: tick tasks, see your readiness bar climb,
+pick up where you left off, and get daily browser reminders.
+
+Plain PHP 8.2+ and MySQL/MariaDB. No framework, no Composer packages needed.
+
+## Features
+- **Evidence-based verdict.** GitHub is analysed through the official API: original repos,
+  READMEs, descriptions, recent activity, languages relevant to the role. LinkedIn/CV text is
+  checked for sections, role skills and measurable results. Both are scored by fixed rules,
+  so the same input always gives the same score.
+- **Consistent AI output.** Low temperature, a strict JSON schema, validation of every field,
+  and the AI's score is clamped to within ±15 of the evidence score.
+- **Free resources only.** The AI may only link resources from a curated catalog of 140+
+  free courses, docs and labs (`database/resources.php`). It cannot invent URLs. When nothing
+  fits, a free search link is added instead.
+- **Choose the length.** 1–12 months at your weekly hours. Each month has 4 weeks of tasks.
+- **One-click learning path.** Months → weeks → tasks with due dates, all editable: rename,
+  re-date, change hours, add notes, add your own tasks and links, delete. Reschedule everything
+  remaining from today if you fall behind.
+- **Progress.** Readiness bar (start → now → goal), completion weighted by hours, per-month and
+  per-week bars, "where you left off", "up next", daily streak, 14-day activity chart.
+- **Reminders.** Browser push notifications (Chrome, Edge, Firefox, Safari; iPhone when added
+  to the Home Screen) plus optional email, at your local time.
+- **Any AI provider.** Groq, xAI Grok, Anthropic Claude, OpenAI, Gemini, OpenRouter, Ollama, or
+  any OpenAI-compatible API, with automatic fallback to a second provider. A `mock` provider lets
+  you run everything offline.
+- **Security.** Argon2id passwords, CSRF tokens plus Origin checks, strict CSP (no inline
+  scripts), session hardening, login/sign-up/AI rate limits, prompt-injection fencing, SSRF
+  allow-list for push endpoints, no file uploads (PDFs are read in the browser), per-user access
+  checks on every record, password reset with hashed one-time tokens, data export and account deletion.
+- **Admin page.** Users, AI usage and errors, provider status, broken resource links.
+
+## Quick start (local)
+Requirements: PHP 8.2+ with `pdo_mysql`, `curl`, `mbstring`, `openssl`, `intl`; MySQL 8+ or MariaDB 10.6+.
+
+```bash
+cp .env.example .env            # then edit DB_* and your AI key
+mysql -u root -e "CREATE DATABASE careerguide CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+php bin/console migrate         # creates tables + loads the resource catalog
+php -S 127.0.0.1:8080 -t public tests/router.php
+```
+Open http://127.0.0.1:8080 and set `APP_URL=http://127.0.0.1:8080` in `.env`.
+No API key yet? Set `AI_PROVIDER=mock` to try the full flow with demo output.
+
+## Configuration
+Everything lives in `.env` (see `.env.example`, every option is commented). The important parts:
+
+```
+AI_PROVIDER=groq                # groq | xai | anthropic | openai | gemini | openrouter | ollama | custom | mock
+AI_FALLBACK_PROVIDER=           # e.g. anthropic, used if the first one fails
+GROQ_API_KEY=...
+GROQ_MODEL=openai/gpt-oss-120b
+ANTHROPIC_API_KEY=...           # to use Claude: set AI_PROVIDER=anthropic
+GITHUB_TOKEN=...                # strongly recommended (60 → 5,000 GitHub requests/hour)
+```
+Model names change often. If a provider retires a model, update its `*_MODEL` value.
+`php bin/console ai:test` checks your setup.
+
+**Why the roadmap is built in steps:** Groq's free tier allows about 8K tokens per minute, which
+is less than a multi-month plan needs in one go. The app makes one call for the verdict and
+outline, then one per month, showing live progress and waiting out rate limits automatically.
+
+## Commands
+```
+php bin/console migrate            Create/upgrade tables, sync resource catalog
+php bin/console cron               Reminders, background reports, cleanup (run every 15 min)
+php bin/console user:admin EMAIL   Make an account admin
+php bin/console ai:test            Test the configured AI provider
+php bin/console resources:check    Check every learning link
+php bin/console resources:sync     Reload database/resources.php after editing it
+php bin/console push:test EMAIL    Send a test push notification
+```
+
+## Deploying
+See **[DEPLOY.md](DEPLOY.md)**: free Oracle Cloud VM with a one-command setup script, Netlify DNS
+for your subdomain, HTTPS, cron and backups. A free shared-hosting option is also covered, with its limits.
+
+## Project layout
+```
+public/        Web root (only this folder is served): index.php, assets, service worker
+src/Core/      Router, DB, sessions, CSRF, auth, rate limiting, mailer, HTTP client
+src/AI/        Provider interface + Groq/OpenAI-compatible, Anthropic and mock providers
+src/Services/  GitHub analyzer, profile analyzer, prompts/validation, report builder,
+               learning paths, reminders, web push, cron
+src/Controllers/  Request handlers        views/  Templates
+database/      Migrations, resource catalog, common-password list
+deploy/        Nginx, PHP, MariaDB configs; setup, update and backup scripts
+tests/         End-to-end test (php tests/e2e.php) and dev-server router
+```
+
+## Tests
+With the dev server running and `AI_PROVIDER=mock`: `php tests/e2e.php` runs 56 checks covering
+sign-up, analysis, path import, task editing, reminders, push, access control, CSRF, XSS and
+rate limits against a real database.
+
+## Honest limitations
+- LinkedIn has no public API for reading profiles and blocks scraping, so the app uses LinkedIn's
+  own **Save to PDF** export (or a CV) instead of a profile URL.
+- AI advice can still be wrong. Scores are anchored to evidence, and all links come from the
+  catalog, but treat the plan as guidance and edit it freely.
+- Web Push needs HTTPS and, on iPhone/iPad, the site added to the Home Screen.
+
+## License
+Choose a license for your code (MIT is common). Bundled third-party files: Atkinson Hyperlegible font (SIL OFL), pdf.js (Apache 2.0).

@@ -1,0 +1,12 @@
+# /etc/mysql/mariadb.conf.d/99-lowmem.cnf — tuned for a 1 GB RAM VM (Oracle E2.1.Micro)
+[mysqld]
+bind-address            = 127.0.0.1
+innodb_buffer_pool_size = 128M
+innodb_log_file_size    = 32M
+max_connections         = 40
+performance_schema      = OFF
+key_buffer_size         = 8M
+tmp_table_size          = 16M
+max_heap_table_size     = 16M
+character-set-server    = utf8mb4
+collation-server        = utf8mb4_unicode_ci

@@ -1,0 +1,14 @@
+# Only for shared hosting where you CANNOT point the document root at public/
+# (e.g. you must upload everything into htdocs/). It routes every request into public/
+# and blocks direct access to .env, src/, storage/, database/ and the rest.
+# If you can set the document root to public/, do that instead and this file is ignored.
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(\.env|\.git|src|views|storage|database|bin|deploy|tests)(/|$) - [F,L]
+  RewriteCond %{REQUEST_URI} !^/public/
+  RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>
