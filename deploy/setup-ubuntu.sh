@@ -47,7 +47,7 @@ if [ ! -d "$APP_DIR/.git" ]; then git clone "$REPO" "$APP_DIR"; fi
 cd "$APP_DIR"
 if [ ! -f .env ]; then
   cp .env.example .env
-  sed -i "s|^APP_URL=.*|APP_URL=https://$DOMAIN|; s|^APP_KEY=.*|APP_KEY=$(openssl rand -hex 32)|; s|^APP_CONTACT_EMAIL=.*|APP_CONTACT_EMAIL=$EMAIL|" .env
+  sed -i "s|^APP_URL=.*|APP_URL=https://$DOMAIN|; s|^APP_KEY=.*|APP_KEY=$(openssl rand -hex 32)|; s|^APP_CONTACT_EMAIL=.*|APP_CONTACT_EMAIL=$EMAIL|; s|^ADMIN_EMAILS=.*|ADMIN_EMAILS=$EMAIL|; s|^MAIL_USERNAME=.*|MAIL_USERNAME=$EMAIL|; s|^MAIL_FROM_ADDRESS=.*|MAIL_FROM_ADDRESS=$EMAIL|" .env
   sed -i "s|^DB_NAME=.*|DB_NAME=$DB_NAME|; s|^DB_USER=.*|DB_USER=$DB_USER|; s|^DB_PASS=.*|DB_PASS=$DB_PASS|" .env
   echo "    Created .env — add your GEMINI_API_KEY (and GITHUB_TOKEN) to $APP_DIR/.env"
 fi
@@ -65,17 +65,23 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t
 systemctl restart php8.3-fpm nginx
 
-echo "==> HTTPS (Let's Encrypt)"
-certbot --nginx -d "$DOMAIN" -m "$EMAIL" --agree-tos --redirect -n
-
 echo "==> Cron (reminders every 15 min, daily backup)"
 cat > /etc/cron.d/aicareer-guide <<CRON
 */15 * * * * www-data cd $APP_DIR && php bin/console cron >> storage/logs/cron.log 2>&1
 30 2 * * * root bash $APP_DIR/deploy/backup.sh >> /var/log/aicareer-backup.log 2>&1
 CRON
 
+echo "==> HTTPS (Let's Encrypt)"
+if ! certbot --nginx -d "$DOMAIN" -m "$EMAIL" --agree-tos --redirect -n; then
+  echo
+  echo "!! HTTPS failed. Usually the DNS record for $DOMAIN does not point at this server yet,"
+  echo "   or ports 80/443 are closed in the Oracle Security List. Fix that, then run:"
+  echo "   sudo certbot --nginx -d $DOMAIN -m $EMAIL --agree-tos --redirect -n"
+fi
+
 echo
 echo "Done. Next:"
-echo "  1. Edit $APP_DIR/.env: set GEMINI_API_KEY (and GITHUB_TOKEN, MAIL_*)"
-echo "  2. sudo -u www-data php $APP_DIR/bin/console ai:test"
-echo "  3. Register at https://$DOMAIN, then: sudo -u www-data php $APP_DIR/bin/console user:admin you@example.com"
+echo "  1. sudo nano $APP_DIR/.env   (GEMINI_API_KEY, MAIL_DRIVER=smtp + MAIL_PASSWORD, GOOGLE_*, VAPID_*)"
+echo "  2. sudo systemctl reload php8.3-fpm"
+echo "  3. sudo -u www-data php $APP_DIR/bin/console doctor"
+echo "  4. Sign up at https://$DOMAIN with $EMAIL — that account becomes admin (/admin)."

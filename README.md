@@ -42,7 +42,12 @@ Plain PHP 8.2+ and MySQL/MariaDB. No framework, no Composer packages needed.
   scripts), session hardening, login/sign-up/AI rate limits, prompt-injection fencing, SSRF
   allow-list for push endpoints, no file uploads (PDFs are read in the browser), per-user access
   checks on every record, password reset with hashed one-time tokens, data export and account deletion.
-- **Admin page.** Users, AI usage and errors, provider status, broken resource links.
+- **Continue with Google.** One-click sign-up and sign-in (OpenID Connect with PKCE, nonce and
+  signature checks). Links to an existing account with the same verified email.
+- **Email verification** over Gmail or any SMTP server, plus password reset by email.
+- **Admin page** (`/admin`). Who signs in (method, time, device, IP), every user's public profile
+  and progress, AI usage and errors, provider status, broken resource links. CV text and notes
+  stay private. Admins come from `ADMIN_EMAILS` or `user:admin`.
 
 ## Quick start (local)
 Requirements: PHP 8.2+ with `pdo_mysql`, `curl`, `mbstring`, `openssl`, `intl`; MySQL 8+ or MariaDB 10.6+.
@@ -80,6 +85,8 @@ outline, then one per month, showing live progress and waiting out rate limits a
 php bin/console migrate            Create/upgrade tables, sync resource catalog
 php bin/console cron               Reminders, background reports, cleanup (run every 15 min)
 php bin/console user:admin EMAIL   Make an account admin
+php bin/console doctor             Check the server and .env before going live
+php bin/console mail:test EMAIL    Send a test email
 php bin/console ai:test            Test the configured AI provider
 php bin/console resources:check    Check every learning link
 php bin/console resources:sync     Reload database/resources.php after editing it
