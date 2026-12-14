@@ -41,6 +41,26 @@ final class Auth
         return (self::user()['role'] ?? '') === 'admin';
     }
 
+    /** Sign the user in and record the sign-in (method: password | google). */
+    public static function signIn(array $user, string $method): void
+    {
+        // Emails listed in ADMIN_EMAILS become admins automatically (verified addresses only).
+        $admins = array_filter(array_map(static fn ($e) => strtolower(trim($e)), explode(',', (string) env('ADMIN_EMAILS', ''))));
+        if ($user['role'] !== 'admin' && in_array(strtolower($user['email']), $admins, true) && ($user['email_verified_at'] || $method === 'google')) {
+            DB::run("UPDATE users SET role = 'admin' WHERE id = ?", [$user['id']]);
+            Logger::info('Promoted to admin via ADMIN_EMAILS', ['user' => $user['id']]);
+        }
+        DB::insert('login_events', [
+            'user_id' => $user['id'],
+            'method' => $method,
+            'ip' => mb_substr(Request::ip(), 0, 45),
+            'user_agent' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+            'created_at' => now_utc(),
+        ]);
+        DB::run('UPDATE users SET login_count = login_count + 1 WHERE id = ?', [$user['id']]);
+        self::login($user);
+    }
+
     public static function login(array $user): void
     {
         Session::regenerate(); // prevents session fixation

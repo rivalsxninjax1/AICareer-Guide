@@ -49,9 +49,11 @@ $next = $task['status'] === 'done' ? 'todo' : 'done';
         <button class="icon-btn" type="submit" title="Start this task" aria-label="Start: <?= e($task['title']) ?>"><?= icon('play') ?></button>
       </form>
       <?php endif; ?>
+      <button class="icon-btn" type="button" title="Help me with this task" aria-label="Get help with: <?= e($task['title']) ?>"
+        data-coach="<?= (int) $task['id'] ?>" data-coach-title="<?= e($task['title']) ?>"><?= icon('help') ?></button>
       <button class="icon-btn" type="button" title="Edit task" aria-label="Edit: <?= e($task['title']) ?>"
         data-edit-task='<?= e(json_encode([
-            'id' => (int) $task['id'], 'title' => $task['title'], 'description' => (string) $task['description'], 'type' => $task['type'],
+            'id' => (int) $task['id'], 'unit_id' => (int) $task['unit_id'], 'title' => $task['title'], 'description' => (string) $task['description'], 'type' => $task['type'],
             'estimated_hours' => (float) $task['estimated_hours'], 'due_date' => (string) $task['due_date'], 'notes' => (string) $task['notes'],
         ], JSON_UNESCAPED_UNICODE)) ?>'><?= icon('edit') ?></button>
     <?php endif; ?>

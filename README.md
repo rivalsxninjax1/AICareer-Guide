@@ -25,9 +25,17 @@ Plain PHP 8.2+ and MySQL/MariaDB. No framework, no Composer packages needed.
   remaining from today if you fall behind.
 - **Progress.** Readiness bar (start → now → goal), completion weighted by hours, per-month and
   per-week bars, "where you left off", "up next", daily streak, 14-day activity chart.
+- **AI task coach.** A help button on every task explains it, lists steps, says how you'll
+  know you're done, warns about common mistakes, and gives 3 self-test questions with hidden
+  answers. Recalling answers (retrieval practice) helps learning far more than re-reading.
+- **Study days and calendar.** Pick the days and time you study (a specific "when" plan).
+  Reminders only come on those days, and a private calendar link puts study sessions and every
+  task due date into Google, Apple or Outlook calendar, kept in sync.
+- **Spaced review.** From month 2, each month's review task re-tests an earlier topic.
 - **Reminders.** Browser push notifications (Chrome, Edge, Firefox, Safari; iPhone when added
   to the Home Screen) plus optional email, at your local time.
-- **Any AI provider.** Groq, xAI Grok, Anthropic Claude, OpenAI, Gemini, OpenRouter, Ollama, or
+- **Any AI provider.** Google Gemini (native API, works with new `AQ.` keys, answers forced into
+  a JSON schema), Groq, xAI Grok, Anthropic Claude, OpenAI, OpenRouter, Ollama, or
   any OpenAI-compatible API, with automatic fallback to a second provider. A `mock` provider lets
   you run everything offline.
 - **Security.** Argon2id passwords, CSRF tokens plus Origin checks, strict CSP (no inline
@@ -52,17 +60,18 @@ No API key yet? Set `AI_PROVIDER=mock` to try the full flow with demo output.
 Everything lives in `.env` (see `.env.example`, every option is commented). The important parts:
 
 ```
-AI_PROVIDER=groq                # groq | xai | anthropic | openai | gemini | openrouter | ollama | custom | mock
-AI_FALLBACK_PROVIDER=           # e.g. anthropic, used if the first one fails
+AI_PROVIDER=gemini              # gemini | groq | xai | anthropic | openai | openrouter | ollama | custom | mock
+AI_FALLBACK_PROVIDER=groq       # optional, used if the first one fails
+GEMINI_API_KEY=...              # free at aistudio.google.com/apikey ("AQ." keys work)
+GEMINI_MODEL=gemini-3-flash-preview
 GROQ_API_KEY=...
-GROQ_MODEL=openai/gpt-oss-120b
 ANTHROPIC_API_KEY=...           # to use Claude: set AI_PROVIDER=anthropic
 GITHUB_TOKEN=...                # strongly recommended (60 → 5,000 GitHub requests/hour)
 ```
 Model names change often. If a provider retires a model, update its `*_MODEL` value.
 `php bin/console ai:test` checks your setup.
 
-**Why the roadmap is built in steps:** Groq's free tier allows about 8K tokens per minute, which
+**Why the roadmap is built in steps:** free tiers limit tokens per minute (Groq: about 8K), which
 is less than a multi-month plan needs in one go. The app makes one call for the verdict and
 outline, then one per month, showing live progress and waiting out rate limits automatically.
 
@@ -95,9 +104,9 @@ tests/         End-to-end test (php tests/e2e.php) and dev-server router
 ```
 
 ## Tests
-With the dev server running and `AI_PROVIDER=mock`: `php tests/e2e.php` runs 56 checks covering
-sign-up, analysis, path import, task editing, reminders, push, access control, CSRF, XSS and
-rate limits against a real database.
+With the dev server running and `AI_PROVIDER=mock`: `php tests/e2e.php` runs 65 checks covering
+sign-up, analysis, path import, task editing, the coach, calendar feed, study-day reminders, push,
+access control, CSRF, XSS and rate limits against a real database.
 
 ## Honest limitations
 - LinkedIn has no public API for reading profiles and blocks scraping, so the app uses LinkedIn's

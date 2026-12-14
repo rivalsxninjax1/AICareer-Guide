@@ -119,3 +119,46 @@ function icon(string $name, string $class = 'icon'): string
 {
     return '<svg class="' . e($class) . '" aria-hidden="true"><use href="/assets/img/icons.svg#' . e($name) . '"></use></svg>';
 }
+
+/** "Chrome on Mac"-style label from a user-agent string (for admin display only). */
+function device_label(?string $ua): string
+{
+    $ua = (string) $ua;
+    if ($ua === '') {
+        return 'Unknown device';
+    }
+    $browser = match (true) {
+        str_contains($ua, 'Edg/') => 'Edge',
+        str_contains($ua, 'OPR/') => 'Opera',
+        str_contains($ua, 'Firefox/') => 'Firefox',
+        str_contains($ua, 'Chrome/') => 'Chrome',
+        str_contains($ua, 'Safari/') => 'Safari',
+        str_contains($ua, 'curl') || str_contains($ua, 'python') => 'Script',
+        default => 'Browser',
+    };
+    $os = match (true) {
+        str_contains($ua, 'iPhone') || str_contains($ua, 'iPad') => 'iOS',
+        str_contains($ua, 'Android') => 'Android',
+        str_contains($ua, 'Mac OS X') || str_contains($ua, 'Macintosh') => 'Mac',
+        str_contains($ua, 'Windows') => 'Windows',
+        str_contains($ua, 'Linux') => 'Linux',
+        default => '',
+    };
+    return $browser . ($os !== '' ? " on $os" : '');
+}
+
+/** Avatar <img> (Google photo) or initials. */
+function avatar(array $u, string $class = 'avatar'): string
+{
+    if (!empty($u['avatar_url']) && str_starts_with((string) $u['avatar_url'], 'https://lh3.googleusercontent.com/')) {
+        return '<img class="' . e($class) . '" src="' . e($u['avatar_url']) . '" alt="" referrerpolicy="no-referrer" loading="lazy" data-initials="' . e(initials((string) ($u['name'] ?? '?'))) . '">';
+    }
+    $initials = initials((string) ($u['name'] ?? '?'));
+    return '<span class="' . e($class) . '" aria-hidden="true">' . e($initials) . '</span>';
+}
+
+function initials(string $name): string
+{
+    $parts = preg_split('/\s+/', trim(strip_tags($name))) ?: ['?'];
+    return mb_strtoupper(mb_substr($parts[0], 0, 1) . (isset($parts[1]) ? mb_substr($parts[1], 0, 1) : '')) ?: '?';
+}

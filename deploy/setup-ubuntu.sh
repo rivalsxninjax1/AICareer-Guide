@@ -49,7 +49,7 @@ if [ ! -f .env ]; then
   cp .env.example .env
   sed -i "s|^APP_URL=.*|APP_URL=https://$DOMAIN|; s|^APP_KEY=.*|APP_KEY=$(openssl rand -hex 32)|; s|^APP_CONTACT_EMAIL=.*|APP_CONTACT_EMAIL=$EMAIL|" .env
   sed -i "s|^DB_NAME=.*|DB_NAME=$DB_NAME|; s|^DB_USER=.*|DB_USER=$DB_USER|; s|^DB_PASS=.*|DB_PASS=$DB_PASS|" .env
-  echo "    Created .env — add your GROQ_API_KEY (and GITHUB_TOKEN) to $APP_DIR/.env"
+  echo "    Created .env — add your GEMINI_API_KEY (and GITHUB_TOKEN) to $APP_DIR/.env"
 fi
 chown -R root:www-data "$APP_DIR"
 chmod -R u=rwX,g=rX,o= "$APP_DIR"
@@ -76,6 +76,6 @@ CRON
 
 echo
 echo "Done. Next:"
-echo "  1. Edit $APP_DIR/.env: set GROQ_API_KEY (and GITHUB_TOKEN, MAIL_*)"
+echo "  1. Edit $APP_DIR/.env: set GEMINI_API_KEY (and GITHUB_TOKEN, MAIL_*)"
 echo "  2. sudo -u www-data php $APP_DIR/bin/console ai:test"
 echo "  3. Register at https://$DOMAIN, then: sudo -u www-data php $APP_DIR/bin/console user:admin you@example.com"

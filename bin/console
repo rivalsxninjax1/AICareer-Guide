@@ -15,6 +15,7 @@ declare(strict_types=1);
  *   key:generate            Print a random APP_KEY
  *   push:test <email>       Queue a test notification and push it to that user's devices
  *   ai:test                 Send a tiny request to the configured AI provider
+ *   mail:test <email>       Send a test email with the MAIL_* settings (e.g. Gmail)
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -103,6 +104,24 @@ switch ($cmd) {
         }
         DB::insert('notifications', ['user_id' => $u['id'], 'title' => 'Test notification', 'body' => 'Push notifications are working 🎉', 'url' => '/dashboard', 'created_at' => now_utc()]);
         out('Delivered to ' . WebPush::notifyUser((int) $u['id']) . ' device(s).');
+        break;
+
+    case 'mail:test':
+        $to = trim((string) $arg);
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            fail('Usage: php bin/console mail:test you@example.com');
+        }
+        if (env('MAIL_DRIVER', 'log') !== 'smtp') {
+            fail('MAIL_DRIVER is not "smtp" in .env, so emails only go to storage/logs/mail.log.');
+        }
+        out('Sending via ' . env('MAIL_HOST') . ':' . env('MAIL_PORT') . ' (' . env('MAIL_ENCRYPTION') . ') as ' . env('MAIL_USERNAME') . ' …');
+        $ok = App\Core\Mailer::send($to, app_name() . ' test email', "This is a test from " . app_name() . ".\n\nIf you can read this, email sending works.");
+        if (!$ok) {
+            $log = glob(STORAGE_PATH . '/logs/app-*.log') ?: [];
+            $last = $log ? trim((string) shell_exec('grep "Mail send failed" ' . escapeshellarg(end($log)) . ' | tail -1')) : '';
+            fail('Failed. ' . ($last ?: 'See storage/logs for details.'));
+        }
+        out("Sent. Check the inbox (and spam folder) of $to.");
         break;
 
     case 'ai:test':

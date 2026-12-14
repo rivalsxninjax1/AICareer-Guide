@@ -177,6 +177,8 @@ Rules:
 - Use ONLY slugs that appear in the RESOURCE LIST. Never invent slugs or URLs.
 - Only free resources are listed; point the learner to the specific part (lesson/room/chapter) in the title or description.
 - At least one "build" or "lab" or "practice" task every week. The last week of the month should include a "review" task.
+- Spaced practice: from month 2 onward, that review task must ALSO revisit a topic from an earlier month by self-testing
+  (e.g. "Without notes, re-do the month 1 SQL JOIN exercises, then check"), not by re-reading.
 TXT;
 
         $weekLines = [];
@@ -239,6 +241,165 @@ TXT;
         return $weeks;
     }
 
+    // ── 3. Task coach: help with one task + self-test questions ─────────────────
+
+    public static function coachPrompt(array $task, array $ctx, string $role): array
+    {
+        $guard = self::GUARD;
+        $system = <<<TXT
+You are a patient senior mentor helping a learner complete ONE task from their study plan for the role: {$role}.
+Explain clearly and practically. Assume the learner is at the level the task suggests. No fluff.
+Then write self-test questions: research shows that trying to recall answers (retrieval practice) helps learning
+far more than re-reading. Questions must be answerable after doing the task; answers short and exact.
+
+{$guard}
+
+Return ONE JSON object with EXACTLY this shape:
+{
+  "explain": string,          // 3-6 sentences: what this is, why it matters for the role, the key idea
+  "steps": [string],          // 3-6 concrete steps to complete the task, in order
+  "done_when": string,        // one sentence: how the learner knows they are finished
+  "mistakes": [string],       // 2-3 common mistakes or traps
+  "self_test": [ { "q": string, "a": string } ]   // exactly 3 recall questions with short answers
+}
+TXT;
+        $res = implode("\n", array_map(static fn ($r) => '- ' . $r['title'] . ' (' . $r['provider'] . ')', $task['resources'] ?? []));
+        $user = "MONTH: {$ctx['module_title']}\nWEEK: {$ctx['unit_title']}\n"
+            . "TASK ({$task['type']}, about {$task['estimated_hours']} h): {$task['title']}\n"
+            . 'DETAILS: ' . ($task['description'] ?: 'none') . "\n"
+            . "RESOURCES THE LEARNER HAS:\n" . ($res ?: '- none') . "\n"
+            . "<untrusted_data source=\"learner_notes\">\n" . mb_substr((string) ($task['notes'] ?? ''), 0, 1500) . "\n</untrusted_data>";
+        return [$system, $user];
+    }
+
+    public static function coachSchema(): array
+    {
+        return self::lean(self::coachSchemaFull());
+    }
+
+    private static function coachSchemaFull(): array
+    {
+        $str = ['type' => 'string'];
+        return ['type' => 'object', 'properties' => [
+            'explain' => $str,
+            'steps' => ['type' => 'array', 'items' => $str, 'minItems' => 3, 'maxItems' => 6],
+            'done_when' => $str,
+            'mistakes' => ['type' => 'array', 'items' => $str, 'minItems' => 2, 'maxItems' => 3],
+            'self_test' => ['type' => 'array', 'minItems' => 3, 'maxItems' => 3, 'items' => ['type' => 'object',
+                'properties' => ['q' => $str, 'a' => $str], 'required' => ['q', 'a']]],
+        ], 'required' => ['explain', 'steps', 'done_when', 'mistakes', 'self_test']];
+    }
+
+    public static function validateCoach(array $d): array
+    {
+        $steps = self::strList($d['steps'] ?? [], 6, 300);
+        $tests = [];
+        foreach (is_array($d['self_test'] ?? null) ? $d['self_test'] : [] as $t) {
+            if (is_array($t) && !empty($t['q']) && !empty($t['a'])) {
+                $tests[] = ['q' => self::str($t['q'], 300), 'a' => self::str($t['a'], 400)];
+            }
+        }
+        if (self::str($d['explain'] ?? '', 10) === '' || count($steps) < 2) {
+            throw new AiException('The coach answer was incomplete.', 'bad_output');
+        }
+        return [
+            'explain' => self::str($d['explain'], 1200),
+            'steps' => $steps,
+            'done_when' => self::str($d['done_when'] ?? '', 300),
+            'mistakes' => self::strList($d['mistakes'] ?? [], 3, 240),
+            'self_test' => array_slice($tests, 0, 3),
+        ];
+    }
+
+    // ── JSON schemas (used by providers that support structured output, e.g. Gemini) ──
+
+    /**
+     * Gemini rejects schemas that are "too many states" (long enums, array length limits,
+     * numeric ranges). Keep the schema to shape + required fields + short enums; the
+     * validate*() methods above enforce counts, ranges and allowed resource slugs anyway.
+     */
+    public static function lean(array $schema): array
+    {
+        foreach (['minItems', 'maxItems', 'minimum', 'maximum'] as $k) {
+            unset($schema[$k]);
+        }
+        if (isset($schema['enum']) && count($schema['enum']) > 8) {
+            unset($schema['enum']);
+        }
+        foreach ($schema as $k => $v) {
+            if (is_array($v)) {
+                $schema[$k] = self::lean($v);
+            }
+        }
+        return $schema;
+    }
+
+    public static function outlineSchema(int $months): array
+    {
+        return self::lean(self::outlineSchemaFull($months));
+    }
+
+    private static function outlineSchemaFull(int $months): array
+    {
+        $str = ['type' => 'string'];
+        $week = ['type' => 'object', 'properties' => ['title' => $str, 'focus' => $str], 'required' => ['title', 'focus']];
+        return [
+            'type' => 'object',
+            'properties' => [
+                'verdict' => ['type' => 'object', 'properties' => [
+                    'readiness_score' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100],
+                    'projected_score' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100],
+                    'headline' => $str,
+                    'summary' => $str,
+                ], 'required' => ['readiness_score', 'projected_score', 'headline', 'summary']],
+                'strengths' => ['type' => 'array', 'items' => $str, 'minItems' => 2, 'maxItems' => 5],
+                'skill_gaps' => ['type' => 'array', 'minItems' => 3, 'maxItems' => 8, 'items' => ['type' => 'object', 'properties' => [
+                    'skill' => $str, 'priority' => ['type' => 'string', 'enum' => ['high', 'medium', 'low']], 'why' => $str,
+                ], 'required' => ['skill', 'priority', 'why']]],
+                'profile_actions' => ['type' => 'array', 'minItems' => 3, 'maxItems' => 8, 'items' => ['type' => 'object', 'properties' => [
+                    'area' => ['type' => 'string', 'enum' => ['github', 'linkedin', 'cv', 'portfolio']], 'action' => $str,
+                ], 'required' => ['area', 'action']]],
+                'project_ideas' => ['type' => 'array', 'minItems' => 2, 'maxItems' => 4, 'items' => ['type' => 'object', 'properties' => [
+                    'title' => $str, 'description' => $str, 'skills' => ['type' => 'array', 'items' => $str, 'maxItems' => 6],
+                    'difficulty' => ['type' => 'string', 'enum' => ['beginner', 'intermediate', 'advanced']],
+                ], 'required' => ['title', 'description', 'skills', 'difficulty']]],
+                'interview_prep' => ['type' => 'array', 'items' => $str, 'minItems' => 3, 'maxItems' => 6],
+                'roadmap' => ['type' => 'array', 'minItems' => $months, 'maxItems' => $months, 'items' => ['type' => 'object', 'properties' => [
+                    'title' => $str, 'goal' => $str,
+                    'weeks' => ['type' => 'array', 'minItems' => 4, 'maxItems' => 4, 'items' => $week],
+                ], 'required' => ['title', 'goal', 'weeks']]],
+            ],
+            'required' => ['verdict', 'strengths', 'skill_gaps', 'profile_actions', 'project_ideas', 'interview_prep', 'roadmap'],
+        ];
+    }
+
+    public static function monthSchema(array $slugs, int $tasksPerWeek): array
+    {
+        return self::lean(self::monthSchemaFull($slugs, $tasksPerWeek));
+    }
+
+    private static function monthSchemaFull(array $slugs, int $tasksPerWeek): array
+    {
+        $task = ['type' => 'object', 'properties' => [
+            'title' => ['type' => 'string'],
+            'type' => ['type' => 'string', 'enum' => self::TASK_TYPES],
+            'hours' => ['type' => 'number', 'minimum' => 0.5, 'maximum' => 10],
+            'description' => ['type' => 'string'],
+            // enum = the model physically cannot return a slug that is not in the catalog
+            'resources' => ['type' => 'array', 'maxItems' => 2, 'items' => $slugs ? ['type' => 'string', 'enum' => array_values($slugs)] : ['type' => 'string']],
+            'search' => ['type' => 'string'],
+        ], 'required' => ['title', 'type', 'hours', 'description', 'resources', 'search']];
+        return [
+            'type' => 'object',
+            'properties' => ['weeks' => ['type' => 'array', 'minItems' => 4, 'maxItems' => 4, 'items' => [
+                'type' => 'object',
+                'properties' => ['tasks' => ['type' => 'array', 'minItems' => 2, 'maxItems' => $tasksPerWeek, 'items' => $task]],
+                'required' => ['tasks'],
+            ]]],
+            'required' => ['weeks'],
+        ];
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────────────
 
     private static function evidenceBlock(array $inputs): string
@@ -251,7 +412,7 @@ TXT;
                 $r['name'],
                 $r['language'] ?? 'n/a',
                 $r['stars'],
-                $r['has_readme'] ? 'yes' : 'no',
+                $r['has_readme'] ? (isset($r['readme_bytes']) && $r['readme_bytes'] < 400 ? 'stub' : 'yes') : 'no',
                 $r['has_homepage'] ? 'yes' : 'no',
                 $r['last_push'],
                 $r['description']

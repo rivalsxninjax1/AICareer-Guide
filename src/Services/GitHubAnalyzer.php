@@ -60,11 +60,14 @@ final class GitHubAnalyzer
         $top = array_slice(array_values(array_filter($top, static fn ($r) => strcasecmp($r['name'], $username) !== 0)), 0, 6);
         $readmeChecked = 0;
         $readmeFound = 0;
+        $readmeShort = 0;
         $topSummary = [];
         foreach ($top as $r) {
-            $has = $this->exists("/repos/$username/" . rawurlencode($r['name']) . "/readme");
+            $bytes = $this->readmeSize("/repos/$username/" . rawurlencode($r['name']) . "/readme");
+            $has = $bytes !== null;
             $readmeChecked++;
             $readmeFound += $has ? 1 : 0;
+            $readmeShort += ($has && $bytes < 400) ? 1 : 0;
             $topSummary[] = [
                 'name' => mb_substr($r['name'], 0, 60),
                 'description' => mb_substr((string) ($r['description'] ?? ''), 0, 160),
@@ -72,6 +75,7 @@ final class GitHubAnalyzer
                 'stars' => (int) $r['stargazers_count'],
                 'topics' => array_slice($r['topics'] ?? [], 0, 6),
                 'has_readme' => $has,
+                'readme_bytes' => $bytes,
                 'has_homepage' => !empty($r['homepage']),
                 'last_push' => substr((string) ($r['pushed_at'] ?? ''), 0, 10),
                 'url' => $r['html_url'],
@@ -131,6 +135,9 @@ final class GitHubAnalyzer
             'homepage_ratio' => round($withHomepage / $n, 2),
             'license_ratio' => round($withLicense / $n, 2),
             'readme_ratio' => $readmeChecked ? round($readmeFound / $readmeChecked, 2) : 0.0,
+            // a README under ~400 bytes is usually just a title: counts half
+            'readme_quality' => $readmeChecked ? round(($readmeFound - $readmeShort * 0.5) / $readmeChecked, 2) : 0.0,
+            'readme_short' => $readmeShort,
             'has_profile_readme' => $hasProfileReadme,
             'active_days_90' => count($activeDays),
             'push_events_90' => $pushEvents,
@@ -153,7 +160,7 @@ final class GitHubAnalyzer
 
         $activity = min(20, $m['active_days_90']) + ($daysSince !== null && $daysSince <= 30 ? 5 : ($daysSince !== null && $daysSince <= 90 ? 2 : 0));
         $original = min(12, (int) round($m['original_repos'] * 1.5)) + min(8, $m['substantial_repos'] * 2);
-        $docs = $hasRepos ? (int) round($m['readme_ratio'] * 12 + $m['description_ratio'] * 8) : 0;
+        $docs = $hasRepos ? (int) round($m['readme_quality'] * 12 + $m['description_ratio'] * 8) : 0;
         $presentation = ($m['bio'] !== '' ? 3 : 0) + ($m['has_profile_readme'] ? 5 : 0) + ($m['name'] ? 1 : 0)
             + ($m['has_website'] ? 2 : 0) + ($m['has_location'] ? 1 : 0) + (int) round($m['topics_ratio'] * 3);
 
@@ -197,6 +204,9 @@ final class GitHubAnalyzer
         if ($hasRepos && $m['readme_ratio'] < 0.7) {
             $f[] = ['high', sprintf('%d%% of your top repositories have no README. Each project needs a README with what it does, screenshots and how to run it.', (int) round((1 - $m['readme_ratio']) * 100))];
         }
+        if ($m['readme_short'] > 0) {
+            $f[] = ['medium', $m['readme_short'] . ' of your top repositories have a very short README (just a title or a line). Add what it does, a screenshot, how to run it, and what you learned.'];
+        }
         if ($hasRepos && $m['description_ratio'] < 0.6) {
             $f[] = ['medium', 'Many repositories have no description. Add a one-line description and topics to each.'];
         }
@@ -239,6 +249,20 @@ final class GitHubAnalyzer
         return is_array($data) ? $data : [];
     }
 
+    /** README size in bytes, or null if the repository has no README. */
+    private function readmeSize(string $path): ?int
+    {
+        $res = $this->cached($path);
+        if ($res['status'] === 404) {
+            return null;
+        }
+        if ($res['status'] !== 200) {
+            throw new RuntimeException($this->errorMessage($res));
+        }
+        $d = json_decode($res['body'], true);
+        return isset($d['size']) ? (int) $d['size'] : 1000; // unknown size: assume a real README
+    }
+
     private function exists(string $path): bool
     {
         $res = $this->cached($path);
@@ -261,7 +285,9 @@ final class GitHubAnalyzer
         $res = Http::request('GET', self::API . $path, $this->headers(), null, 20);
         if (in_array($res['status'], [200, 404], true)) {
             // README bodies are large and we only need existence: store a stub.
-            $body = str_ends_with($path, '/readme') ? '{}' : $res['body'];
+            $body = str_ends_with($path, '/readme')
+                ? (string) json_encode(['size' => (int) ((json_decode($res['body'], true)['size'] ?? 0))])
+                : $res['body'];
             $ttl = env_int('GITHUB_CACHE_TTL', 21600);
             DB::run(
                 'INSERT INTO http_cache (ckey, status, body, expires_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = ?, body = ?, expires_at = ?',

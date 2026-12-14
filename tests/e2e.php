@@ -52,7 +52,7 @@ $repos = [
 ];
 $seed("/users/$gh/repos?per_page=100&sort=pushed&type=owner", 200, $repos);
 $seed("/users/$gh/events/public?per_page=100", 200, [['type' => 'PushEvent', 'created_at' => $now], ['type' => 'PushEvent', 'created_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 86400 * 3)]]);
-$seed("/repos/$gh/port-scanner/readme", 200, '{}');
+$seed("/repos/$gh/port-scanner/readme", 200, '{"size":120}');
 $seed("/repos/$gh/notes/readme", 404, '{}');
 
 DB::run("DELETE FROM users WHERE email LIKE '%@e2e.test'");
@@ -102,6 +102,8 @@ check(count($res['roadmap']) === 2 && count($res['roadmap'][0]['weeks']) === 4, 
 check(!empty($res['roadmap'][1]['weeks'][3]['tasks']), 'last week has tasks');
 check($rep['github_score'] !== null && $rep['profile_score'] !== null, "evidence scores computed (github {$rep['github_score']}, profile {$rep['profile_score']})");
 $anchor = App\Services\CareerAnalyzer::anchorScore(json_decode($rep['inputs_json'], true));
+$ghIn = json_decode($rep['inputs_json'], true)['github'];
+check((bool) array_filter($ghIn['findings'], static fn ($f) => str_contains($f['text'], 'very short README')), 'stub README (120 bytes) flagged');
 check(abs((int) $rep['readiness_score'] - $anchor) <= 15, "readiness {$rep['readiness_score']} within ±15 of evidence $anchor");
 $r = $a->get("/reports/$rid");
 check($r['code'] === 200 && str_contains($r['body'], 'Start learning path'), 'report page shows start button');
@@ -153,6 +155,27 @@ check(!DB::value('SELECT 1 FROM tasks WHERE id = ?', [$own['id']]), 'task delete
 $r = $a->get('/dashboard');
 check($r['code'] === 200 && str_contains($r['body'], 'day streak'), 'dashboard renders path');
 
+echo "Coach, moving tasks, calendar\n";
+$a->get("/paths/$pid");
+$c1 = $a->postJson("/tasks/{$tasks[3]['id']}/coach");
+check(($c1['json']['ok'] ?? false) && count($c1['json']['coach']['self_test']) === 3 && count($c1['json']['coach']['steps']) >= 3, 'AI coach returns steps + 3 self-test questions');
+$c2 = $a->postJson("/tasks/{$tasks[3]['id']}/coach");
+check(($c2['json']['cached'] ?? false) === true, 'coach answer cached (no second AI call)');
+$units = DB::all('SELECT id FROM units WHERE path_id = ? ORDER BY id', [$pid]);
+$target = (int) end($units)['id'];
+$a->post("/tasks/{$tasks[4]['id']}", ['title' => $tasks[4]['title'], 'type' => 'read', 'estimated_hours' => '1', 'due_date' => '', 'unit_id' => (string) $target]);
+check((int) DB::value('SELECT unit_id FROM tasks WHERE id = ?', [$tasks[4]['id']]) === $target, 'task moved to another week');
+$a->post("/tasks/{$tasks[4]['id']}", ['title' => $tasks[4]['title'], 'type' => 'read', 'estimated_hours' => '1', 'due_date' => '', 'unit_id' => '999999']);
+check((int) DB::value('SELECT unit_id FROM tasks WHERE id = ?', [$tasks[4]['id']]) === $target, 'moving to a week outside the path is ignored');
+$a->get('/settings');
+$a->post('/settings/calendar');
+$tok = (string) DB::value('SELECT calendar_token FROM users WHERE email = ?', [$email]);
+$ics = (new Client())->get('/calendar.ics?token=' . $tok);
+$lines = explode("\r\n", $ics['body']);
+check($ics['code'] === 200 && str_starts_with($ics['body'], "BEGIN:VCALENDAR\r\n") && str_contains($ics['body'], 'RRULE:FREQ=WEEKLY;BYDAY='), 'calendar feed with recurring study sessions');
+check(max(array_map('strlen', $lines)) <= 75 && substr_count($ics['body'], 'BEGIN:VEVENT') > 5, 'calendar lines folded to 75 octets, tasks included');
+check((new Client())->get('/calendar.ics?token=' . str_repeat('a', 40))['code'] === 404, 'wrong calendar token gets 404');
+
 echo "Push & reminders\n";
 $ok = $a->postJson('/push/subscribe', ['subscription' => ['endpoint' => 'https://fcm.googleapis.com/fcm/send/e2e-' . bin2hex(random_bytes(4)), 'keys' => ['p256dh' => 'x', 'auth' => 'y']]]);
 check(($ok['json']['ok'] ?? false) === true, 'subscribe with real push host');
@@ -160,7 +183,10 @@ $bad = $a->postJson('/push/subscribe', ['subscription' => ['endpoint' => 'https:
 check($bad['code'] === 422, 'SSRF endpoint rejected');
 $k = $a->req('GET', '/push/key', [], true);
 check(strlen($k['json']['key'] ?? '') > 80, 'VAPID public key served');
-DB::run('UPDATE users SET reminder_hour = 0, last_reminded_on = NULL, timezone = ? WHERE email = ?', ['Asia/Kathmandu', $email]);
+$tomorrowIso = (int) (new DateTimeImmutable('tomorrow', new DateTimeZone('Asia/Kathmandu')))->format('N');
+DB::run('UPDATE users SET reminder_hour = 0, last_reminded_on = NULL, timezone = ?, study_days = ? WHERE email = ?', ['Asia/Kathmandu', (string) $tomorrowIso, $email]);
+check(App\Services\Reminders::run()['reminded'] === 0, 'no reminder on a non-study day');
+DB::run("UPDATE users SET study_days = '1,2,3,4,5,6,7' WHERE email = ?", [$email]);
 DB::run("UPDATE tasks SET due_date = ? WHERE path_id = ? AND status <> 'done' ORDER BY id LIMIT 2", [date('Y-m-d', time() - 86400 * 2), $pid]);
 $res = App\Services\Reminders::run();
 check($res['reminded'] >= 1, 'reminder generated');

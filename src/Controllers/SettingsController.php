@@ -9,7 +9,9 @@ use App\Core\Logger;
 use App\Core\Mailer;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\RateLimiter;
 use App\Core\Session;
+use App\Services\CalendarFeed;
 
 final class SettingsController extends Controller
 {
@@ -33,11 +35,14 @@ final class SettingsController extends Controller
             $tz = 'UTC';
         }
         $hour = max(0, min(23, Request::int('reminder_hour', 19)));
+        $days = array_values(array_filter(array_map('intval', (array) ($_POST['study_days'] ?? [])), static fn ($d) => $d >= 1 && $d <= 7));
+        sort($days);
         DB::update('users', [
             'timezone' => $tz,
             'reminder_hour' => $hour,
             'reminders_enabled' => Request::str('reminders_enabled') === '1' ? 1 : 0,
             'email_reminders' => Request::str('email_reminders') === '1' ? 1 : 0,
+            'study_days' => $days ? implode(',', array_unique($days)) : '1,2,3,4,5,6,7',
             // let today's reminder fire again if the time was moved later
             'last_reminded_on' => null,
             'updated_at' => now_utc(),
@@ -45,12 +50,40 @@ final class SettingsController extends Controller
         $this->ok('Reminder settings saved.', '/settings');
     }
 
+    /** Create or reset the private calendar link (resetting breaks the old link). */
+    public function calendar(): void
+    {
+        $user = $this->user();
+        $remove = Request::str('action') === 'remove';
+        DB::update('users', ['calendar_token' => $remove ? null : bin2hex(random_bytes(20))], 'id = ?', [$user['id']]);
+        $this->ok($remove ? 'Calendar link turned off.' : 'New calendar link created. Any old link stopped working.', '/settings#calendar');
+    }
+
+    /** Public, token-protected .ics feed (calendar apps can't sign in). */
+    public function feed(): void
+    {
+        $token = Request::query('token');
+        if (!preg_match('/^[a-f0-9]{40}$/', $token) || !RateLimiter::hit('ics:' . Request::ip(), 120, 3600)) {
+            Response::abort(404);
+        }
+        $user = DB::one("SELECT * FROM users WHERE calendar_token = ? AND status = 'active'", [$token]);
+        if (!$user) {
+            Response::abort(404);
+        }
+        header('Content-Type: text/calendar; charset=utf-8');
+        header('Content-Disposition: inline; filename="study-plan.ics"');
+        header('Cache-Control: private, max-age=900');
+        echo CalendarFeed::build($user);
+        exit;
+    }
+
     public function password(): void
     {
         $user = $this->user();
         $current = Request::str('current_password', 200);
         $new = Request::str('password', 200);
-        if (!password_verify($current, $user['password_hash'])) {
+        // Accounts created with Google have no password yet: they can set one without "current".
+        if ((int) $user['password_set'] === 1 && !password_verify($current, $user['password_hash'])) {
             $this->back(['Your current password is incorrect.'], '/settings#security');
         }
         if ($p = Auth::passwordProblem($new, $user['email'])) {
@@ -59,7 +92,7 @@ final class SettingsController extends Controller
         if ($new !== Request::str('password_confirmation', 200)) {
             $this->back(['The two new passwords do not match.'], '/settings#security');
         }
-        DB::run('UPDATE users SET password_hash = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?', [Auth::hash($new), now_utc(), $user['id']]);
+        DB::run('UPDATE users SET password_hash = ?, password_set = 1, session_version = session_version + 1, updated_at = ? WHERE id = ?', [Auth::hash($new), now_utc(), $user['id']]);
         Logger::info('Password changed', ['user' => $user['id']]);
         // keep this session signed in with the new session version
         Auth::login(DB::one('SELECT * FROM users WHERE id = ?', [$user['id']]));
@@ -95,7 +128,7 @@ final class SettingsController extends Controller
     public function delete(): void
     {
         $user = $this->user();
-        if (!password_verify(Request::str('password', 200), $user['password_hash'])) {
+        if ((int) $user['password_set'] === 1 && !password_verify(Request::str('password', 200), $user['password_hash'])) {
             $this->back(['Password incorrect: your account was not deleted.'], '/settings#danger');
         }
         if (Request::str('confirm') !== 'DELETE') {

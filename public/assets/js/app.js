@@ -49,6 +49,16 @@
   }
   paint(document);
 
+  // Profile photos that fail to load (expired Google photo links) fall back to initials.
+  $$('img.avatar[data-initials]').forEach(function (img) {
+    var swap = function () {
+      var span = document.createElement('span');
+      span.className = img.className; span.textContent = img.dataset.initials; span.setAttribute('aria-hidden', 'true');
+      img.replaceWith(span);
+    };
+    if (img.complete && img.naturalWidth === 0) swap(); else img.addEventListener('error', swap);
+  });
+
   // ── Navigation & theme ───────────────────────────────────────────────────────
   var navBtn = $('[data-toggle-nav]'), sidebar = $('#sidebar');
   if (navBtn && sidebar) {
@@ -191,6 +201,7 @@
         del.action = '/tasks/' + t.id + '/delete';
         form.title.value = t.title; form.description.value = t.description; form.type.value = t.type;
         form.estimated_hours.value = t.estimated_hours; form.due_date.value = t.due_date; form.notes.value = t.notes;
+        if (form.unit_id) form.unit_id.value = t.unit_id;
         setMode('edit');
         dlgTask.showModal();
       });
@@ -206,6 +217,62 @@
       });
     });
   }
+
+  // ── AI coach for a task (explanation, steps, self-test questions) ────────────
+  var dlgCoach = $('#dlg-coach');
+  if (dlgCoach) {
+    var cBody = $('[data-coach-body]', dlgCoach), cLoad = $('[data-coach-loading]', dlgCoach),
+        cErr = $('[data-coach-error]', dlgCoach), cRefresh = $('[data-coach-refresh]', dlgCoach), currentId = null;
+    var fillList = function (el, items) {
+      el.textContent = '';
+      (items || []).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; el.appendChild(li); });
+    };
+    var render = function (c) {
+      $('[data-coach-explain]', dlgCoach).textContent = c.explain;
+      fillList($('[data-coach-steps]', dlgCoach), c.steps);
+      $('[data-coach-done]', dlgCoach).textContent = c.done_when;
+      fillList($('[data-coach-mistakes]', dlgCoach), c.mistakes);
+      var tests = $('[data-coach-tests]', dlgCoach);
+      tests.textContent = '';
+      (c.self_test || []).forEach(function (t, i) {
+        var box = document.createElement('div'); box.className = 'selftest';
+        var q = document.createElement('p'); var strong = document.createElement('strong');
+        strong.textContent = (i + 1) + '. '; q.appendChild(strong); q.appendChild(document.createTextNode(t.q));
+        var det = document.createElement('details'); var sum = document.createElement('summary'); sum.textContent = 'Show answer';
+        var a = document.createElement('p'); a.textContent = t.a;
+        det.appendChild(sum); det.appendChild(a); box.appendChild(q); box.appendChild(det); tests.appendChild(box);
+      });
+    };
+    var load = function (id, refresh) {
+      currentId = id;
+      cBody.classList.add('hidden'); cErr.classList.add('hidden'); cLoad.classList.remove('hidden'); cRefresh.hidden = true;
+      post('/tasks/' + id + '/coach', refresh ? { refresh: '1' } : {}).then(function (r) {
+        cLoad.classList.add('hidden');
+        if (!r.ok) { cErr.textContent = r.error || 'The coach is unavailable right now.'; cErr.classList.remove('hidden'); return; }
+        render(r.coach); cBody.classList.remove('hidden'); cRefresh.hidden = false;
+      }).catch(function () { cLoad.classList.add('hidden'); cErr.textContent = 'Connection problem. Try again.'; cErr.classList.remove('hidden'); });
+    };
+    $$('[data-coach]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $('[data-coach-heading]', dlgCoach).textContent = b.dataset.coachTitle || 'Help with this task';
+        dlgCoach.showModal();
+        load(b.dataset.coach, false);
+      });
+    });
+    cRefresh.addEventListener('click', function () { if (currentId) load(currentId, true); });
+  }
+
+  // ── Copy buttons ─────────────────────────────────────────────────────────────
+  $$('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var input = $(b.dataset.copy);
+      if (!input) return;
+      input.select();
+      var done = function () { toast('Copied.'); };
+      if (navigator.clipboard) navigator.clipboard.writeText(input.value).then(done, function () { document.execCommand('copy'); done(); });
+      else { document.execCommand('copy'); done(); }
+    });
+  });
 
   // ── Rename month / week ──────────────────────────────────────────────────────
   var dlgRename = $('#dlg-rename');
@@ -313,8 +380,14 @@
   if (tzSel) {
     var device = '';
     try { device = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    // Browsers sometimes report old names (e.g. Chrome: "Asia/Katmandu"); map them to the official ones.
+    var aliases = { 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+      'Asia/Rangoon': 'Asia/Yangon', 'Asia/Dacca': 'Asia/Dhaka', 'Asia/Thimbu': 'Asia/Thimphu', 'Europe/Kiev': 'Europe/Kyiv',
+      'America/Buenos_Aires': 'America/Argentina/Buenos_Aires', 'Pacific/Truk': 'Pacific/Chuuk' };
+    if (aliases[device]) device = aliases[device];
+    var hasOption = $$('option', tzSel).some(function (o) { return o.value === device || o.textContent === device; });
     var hint = $('[data-tz-hint]');
-    if (device && device !== tzSel.dataset.current && hint) {
+    if (device && hasOption && device !== tzSel.dataset.current && hint) {
       hint.textContent = 'Your device uses ' + device + '. ';
       var use = document.createElement('button');
       use.type = 'button'; use.className = 'link-btn'; use.textContent = 'Use it';

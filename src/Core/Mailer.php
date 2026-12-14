@@ -67,11 +67,17 @@ final class Mailer
             }
             return $data;
         };
-        $cmd = static function (string $c, array $ok) use ($fp, $read): string {
+        // $label is what appears in errors/logs. Never the raw command: AUTH lines carry credentials.
+        $cmd = static function (string $c, array $ok, ?string $label = null) use ($fp, $read): string {
             fwrite($fp, $c . "\r\n");
             $resp = $read();
-            if (!in_array((int) substr($resp, 0, 3), $ok, true)) {
-                throw new RuntimeException('SMTP error after "' . explode(' ', $c)[0] . '": ' . trim($resp));
+            $code = (int) substr($resp, 0, 3);
+            if (!in_array($code, $ok, true)) {
+                $step = $label ?? explode(' ', $c)[0];
+                if ($code === 535 || $code === 534 || ($resp === '' && str_starts_with((string) $label, 'AUTH'))) {
+                    throw new RuntimeException('Login rejected by the mail server (' . $code . '). For Gmail, MAIL_USERNAME must be your full Gmail address and MAIL_PASSWORD a 16-character app password, not your normal password.');
+                }
+                throw new RuntimeException('SMTP error at step "' . $step . '": ' . ($resp !== '' ? trim(mb_substr($resp, 0, 200)) : 'no response'));
             }
             return $resp;
         };
@@ -87,8 +93,8 @@ final class Mailer
             $cmd("EHLO $ehloHost", [250]);
         }
         $cmd('AUTH LOGIN', [334]);
-        $cmd(base64_encode((string) env('MAIL_USERNAME')), [334]);
-        $cmd(base64_encode((string) env('MAIL_PASSWORD')), [235]);
+        $cmd(base64_encode((string) env('MAIL_USERNAME')), [334], 'AUTH username');
+        $cmd(base64_encode(str_replace(' ', '', (string) env('MAIL_PASSWORD'))), [235], 'AUTH password');
         $cmd("MAIL FROM:<$from>", [250]);
         $cmd("RCPT TO:<$to>", [250, 251]);
         $cmd('DATA', [354]);

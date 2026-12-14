@@ -125,6 +125,13 @@ $currentMarked = false;
       <div class="field"><label for="t-hours">Hours</label><input class="input" id="t-hours" name="estimated_hours" type="number" step="0.5" min="0.5" max="100" required></div>
       <div class="field"><label for="t-due">Due date</label><input class="input" id="t-due" name="due_date" type="date"></div>
     </div>
+    <div class="field" data-only="edit"><label for="t-unit">Week</label>
+      <select class="input" id="t-unit" name="unit_id">
+        <?php foreach ($modules as $m): foreach ($m['units'] as $u): ?>
+          <option value="<?= (int) $u['id'] ?>">Month <?= (int) $m['position'] ?>, week <?= (int) $u['position'] ?>: <?= e($u['title']) ?></option>
+        <?php endforeach; endforeach; ?>
+      </select>
+    </div>
     <div class="field" data-only="edit"><label for="t-notes">Your notes</label><textarea class="input" id="t-notes" name="notes" maxlength="5000" rows="3" placeholder="What you learned, links, where you got stuck…"></textarea></div>
     <div class="field" data-only="add"><label for="t-link">Resource link (optional)</label><input class="input" id="t-link" name="link" type="url" placeholder="https://…"><span class="hint">Leave empty and we add a free search link for the topic.</span></div>
     <div class="dialog-actions">
@@ -135,6 +142,28 @@ $currentMarked = false;
   <form method="post" class="dialog-body no-print" data-task-delete data-confirm="Delete this task? This can't be undone.">
     <?= csrf_field() ?><button class="link-btn small text-danger" type="submit">Delete this task</button>
   </form>
+</dialog>
+
+<!-- AI coach -->
+<dialog id="dlg-coach" aria-labelledby="coach-title">
+  <div class="dialog-body">
+    <h2 id="coach-title" data-coach-heading>Help with this task</h2>
+    <div data-coach-loading class="building"><div class="pulse" aria-hidden="true"></div><p class="muted">Asking your AI coach…</p></div>
+    <p class="alert alert-error hidden" data-coach-error role="alert"></p>
+    <div data-coach-body class="hidden coach">
+      <p data-coach-explain></p>
+      <h3>Steps</h3><ol data-coach-steps></ol>
+      <p class="panel-flat small"><strong>You're done when:</strong> <span data-coach-done></span></p>
+      <h3>Watch out for</h3><ul data-coach-mistakes></ul>
+      <h3>Test yourself</h3>
+      <p class="hint">Answer from memory first, then reveal. Recalling is what makes it stick.</p>
+      <div data-coach-tests></div>
+    </div>
+    <div class="dialog-actions">
+      <button class="link-btn small" type="button" data-coach-refresh hidden>Get a new answer</button>
+      <button class="btn" type="button" data-close>Close</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Rename month / week -->

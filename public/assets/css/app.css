@@ -418,3 +418,36 @@ code { font-size: .875em; background: var(--sunken); padding: 1px 5px; border-ra
   details.unit > summary { padding: var(--s3); }
   .page-head .row { width: 100%; }
 }
+
+/* AI coach dialog */
+dialog#dlg-coach { width: min(680px, calc(100vw - 32px)); }
+.coach h3 { margin-top: var(--s4); }
+.coach ol, .coach ul { padding-left: 1.3em; color: var(--ink-2); }
+.coach li + li { margin-top: 4px; }
+.selftest { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3); margin-bottom: var(--s2); }
+.selftest summary { cursor: pointer; color: var(--trail-strong); font-size: .9rem; margin-top: 6px; }
+.selftest p { margin: 0; }
+.daypick { display: flex; flex-wrap: wrap; gap: 6px; }
+.daypick label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-weight: 400; }
+.daypick input { accent-color: var(--trail); }
+.copybox { display: flex; gap: var(--s2); }
+.copybox input { font-size: .85rem; }
+
+/* [hidden] must win over component display rules (e.g. .btn { display: inline-flex }) */
+[hidden] { display: none !important; }
+#notifications form + h3 { margin-top: var(--s5); }
+.input { min-width: 0; max-width: 100%; }
+
+/* Continue with Google */
+.btn-google { gap: 10px; font-weight: 700; margin-bottom: var(--s2); }
+.btn-google .icon { stroke: none; }
+.divider { display: flex; align-items: center; gap: var(--s3); color: var(--ink-3); font-size: .875rem; margin: var(--s3) 0 var(--s4); }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--sunken); flex: none; display: inline-grid; place-items: center; font-weight: 700; color: var(--ink-2); }
+.avatar-lg { width: 72px; height: 72px; font-size: 1.6rem; }
+.user-cell { display: flex; align-items: center; gap: var(--s3); }
+.user-cell a { font-weight: 700; }
+.dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--s4); margin: 0; }
+.dl dt { color: var(--ink-3); font-size: .9rem; }
+.dl dd { margin: 0; overflow-wrap: anywhere; }
+.grid > .panel + .panel { margin-top: 0; }

@@ -53,7 +53,7 @@ writes `.env`, runs migrations, sets up HTTPS with Let's Encrypt, and adds the c
 
 ### 5. Add your keys and test
 ```bash
-sudo nano /var/www/aicareer-guide/.env      # set GROQ_API_KEY, GITHUB_TOKEN, MAIL_* …
+sudo nano /var/www/aicareer-guide/.env      # set AI_PROVIDER=gemini, GEMINI_API_KEY, GITHUB_TOKEN, MAIL_* …
 cd /var/www/aicareer-guide
 sudo -u www-data php bin/console ai:test     # checks the AI key
 sudo -u www-data php bin/console resources:check   # checks every learning link
@@ -85,7 +85,7 @@ when you open the site.
 3. Upload the whole project into the site folder (`htdocs/`). If the panel lets you set the
    document root, point it at `public/`. If not, the root `.htaccess` included in the project
    routes traffic into `public/` and blocks access to everything else.
-4. Copy `.env.example` to `.env` and fill in: `APP_URL`, `DB_*`, `GROQ_API_KEY`, and set
+4. Copy `.env.example` to `.env` and fill in: `APP_URL`, `DB_*`, `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, and set
    `CRON_MODE=web` and `AUTO_MIGRATE=true`.
 5. Open `https://your-subdomain/` once. With `AUTO_MIGRATE=true`, the app creates its tables
    and loads the resource catalog by itself (and again after each update).
@@ -96,18 +96,23 @@ when you open the site.
 ---
 
 ## Email (verification, password reset, email reminders)
-Free SMTP options: **Brevo** (300 emails/day free), or a **Gmail app password**
-(Google account → Security → 2-Step Verification → App passwords). Set in `.env`:
+The simplest free option is your Gmail account (up to 500 emails a day):
+1. Turn on **2-Step Verification**: myaccount.google.com/security
+2. Create an **app password**: myaccount.google.com/apppasswords (name it "AICareer Guide").
+3. In `.env`:
 ```
 MAIL_DRIVER=smtp
-MAIL_HOST=smtp-relay.brevo.com   # or smtp.gmail.com
+MAIL_HOST=smtp.gmail.com
 MAIL_PORT=587
 MAIL_ENCRYPTION=tls
-MAIL_USERNAME=...
-MAIL_PASSWORD=...
-MAIL_FROM_ADDRESS=no-reply@yourdomain.com
+MAIL_USERNAME=you@gmail.com
+MAIL_PASSWORD=abcd efgh ijkl mnop     # the app password (spaces are fine)
+MAIL_FROM_ADDRESS=you@gmail.com
 REQUIRE_EMAIL_VERIFICATION=true
 ```
+4. Test: `php bin/console mail:test you@gmail.com`
+
+For more volume, Brevo's free plan (300 emails/day) works the same way with its SMTP details.
 
 ## Security checklist after deploying
 - [ ] `APP_DEBUG=false`, `APP_ENV=production`, `APP_URL` starts with `https://`

@@ -12,6 +12,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
+use App\Services\GoogleAuth;
 
 final class AuthController extends Controller
 {
@@ -62,7 +63,7 @@ final class AuthController extends Controller
             DB::update('users', ['password_hash' => Auth::hash($password)], 'id = ?', [$user['id']]);
         }
         RateLimiter::clear("login:$ip:$email");
-        Auth::login($user);
+        Auth::signIn($user, 'password');
         Logger::info('Login', ['user' => $user['id']]);
         $intended = (string) Session::get('intended', '/dashboard');
         Session::forget('intended');
@@ -129,7 +130,7 @@ final class AuthController extends Controller
             Session::set('verify_email', $email);
             $this->ok('Account created. We sent a confirmation link to ' . $email . '. Open it to sign in.', '/login');
         }
-        Auth::login(DB::one('SELECT * FROM users WHERE id = ?', [$id]));
+        Auth::signIn(DB::one('SELECT * FROM users WHERE id = ?', [$id]), 'password');
         $this->ok('Welcome! Start by adding your GitHub and LinkedIn details.', '/profile?welcome=1');
     }
 
@@ -138,6 +139,86 @@ final class AuthController extends Controller
         Auth::logout();
         Session::start();
         $this->ok('You have been signed out.', '/login');
+    }
+
+    // ── Continue with Google ──────────────────────────────────────────────────────
+
+    public function googleStart(): void
+    {
+        if (!GoogleAuth::enabled()) {
+            Response::abort(404);
+        }
+        if (!RateLimiter::hit('google:' . Request::ip(), 30, 600)) {
+            $this->back(['Too many sign-in attempts. Please wait a few minutes.'], '/login');
+        }
+        $g = GoogleAuth::begin();
+        Session::set('google_oauth', ['state' => $g['state'], 'nonce' => $g['nonce'], 'verifier' => $g['verifier'], 'at' => $g['at']]);
+        header('Location: ' . $g['url'], true, 302); // external redirect to accounts.google.com
+        exit;
+    }
+
+    public function googleCallback(): void
+    {
+        $saved = Session::get('google_oauth');
+        Session::forget('google_oauth'); // one use only
+        if (Request::query('error') !== '') {
+            $this->back([Request::query('error') === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in failed. Please try again.'], '/login');
+        }
+        if (!is_array($saved) || time() - (int) $saved['at'] > 600 || !hash_equals((string) $saved['state'], Request::query('state'))) {
+            Logger::warning('Google callback with bad/expired state', ['ip' => Request::ip()]);
+            $this->back(['Google sign-in expired or was not started here. Please try again.'], '/login');
+        }
+        try {
+            $claims = GoogleAuth::finish(Request::query('code'), (string) $saved['verifier'], (string) $saved['nonce']);
+        } catch (\RuntimeException $e) {
+            Logger::warning('Google sign-in rejected', ['reason' => $e->getMessage()]);
+            $this->back([$e->getMessage()], '/login');
+        }
+
+        $sub = mb_substr((string) $claims['sub'], 0, 64);
+        $email = strtolower((string) $claims['email']);
+        $name = mb_substr(trim((string) ($claims['name'] ?? '')) ?: explode('@', $email)[0], 0, 100);
+        $picture = is_https_url((string) ($claims['picture'] ?? '')) ? mb_substr((string) $claims['picture'], 0, 500) : null;
+
+        $user = DB::one('SELECT * FROM users WHERE google_sub = ?', [$sub]);
+        if (!$user) {
+            // Same verified email already registered with a password → link the accounts.
+            $user = DB::one('SELECT * FROM users WHERE email = ?', [$email]);
+            if ($user) {
+                DB::update('users', ['google_sub' => $sub, 'avatar_url' => $picture, 'email_verified_at' => $user['email_verified_at'] ?: now_utc(), 'updated_at' => now_utc()], 'id = ?', [$user['id']]);
+                Logger::info('Google account linked', ['user' => $user['id']]);
+            } else {
+                if (!env_bool('REGISTRATION_OPEN', true)) {
+                    $this->back(['Sign-ups are closed at the moment.'], '/login');
+                }
+                $id = DB::insert('users', [
+                    'email' => $email,
+                    'password_hash' => Auth::hash(bin2hex(random_bytes(32))), // unusable until they set one
+                    'password_set' => 0,
+                    'name' => $name,
+                    'google_sub' => $sub,
+                    'avatar_url' => $picture,
+                    'email_verified_at' => now_utc(),
+                    'created_at' => now_utc(),
+                    'updated_at' => now_utc(),
+                ]);
+                Logger::info('Registered with Google', ['user' => $id]);
+                $user = ['id' => $id, 'new' => true];
+            }
+        } elseif ($picture && $picture !== $user['avatar_url']) {
+            DB::update('users', ['avatar_url' => $picture], 'id = ?', [$user['id']]);
+        }
+        $user = array_merge(DB::one('SELECT * FROM users WHERE id = ?', [$user['id']]), ['new' => !empty($user['new'])]);
+        if ($user['status'] !== 'active') {
+            $this->back(['This account is disabled. Contact the site owner.'], '/login');
+        }
+        Auth::signIn($user, 'google');
+        if ($user['new']) {
+            $this->ok('Welcome, ' . $user['name'] . '! Start by adding your GitHub and LinkedIn details.', '/profile?welcome=1');
+        }
+        $intended = (string) Session::get('intended', '/dashboard');
+        Session::forget('intended');
+        Response::redirect(str_starts_with($intended, '/') ? $intended : '/dashboard');
     }
 
     // ── Email verification ────────────────────────────────────────────────────────
@@ -168,7 +249,13 @@ final class AuthController extends Controller
     {
         $token = $this->makeToken((int) $user['id'], 'verify', 48 * 3600);
         $link = app_url('/verify-email?token=' . $token);
-        Mailer::send($user['email'], 'Confirm your ' . app_name() . ' account', View::partial('emails/verify', ['user' => $user, 'link' => $link]));
+        Mailer::send($user['email'], 'Confirm your ' . app_name() . ' account', View::partial('emails/verify', ['user' => $user, 'link' => $link]), View::partial('emails/html', [
+            'heading' => 'Confirm your email',
+            'intro' => 'Hi ' . $user['name'] . ', click the button below to confirm your email address and finish creating your account.',
+            'button' => 'Confirm my email',
+            'link' => $link,
+            'note' => "This link expires in 48 hours. If you didn't create an account, you can ignore this email.",
+        ]));
     }
 
     // ── Password reset ────────────────────────────────────────────────────────────
@@ -187,7 +274,14 @@ final class AuthController extends Controller
             if ($u) {
                 DB::run("UPDATE user_tokens SET used_at = ? WHERE user_id = ? AND type = 'reset' AND used_at IS NULL", [now_utc(), $u['id']]);
                 $token = $this->makeToken((int) $u['id'], 'reset', 3600);
-                Mailer::send($u['email'], 'Reset your ' . app_name() . ' password', View::partial('emails/reset', ['user' => $u, 'link' => app_url('/reset-password?token=' . $token)]));
+                $link = app_url('/reset-password?token=' . $token);
+                Mailer::send($u['email'], 'Reset your ' . app_name() . ' password', View::partial('emails/reset', ['user' => $u, 'link' => $link]), View::partial('emails/html', [
+                    'heading' => 'Reset your password',
+                    'intro' => 'Hi ' . $u['name'] . ', someone (hopefully you) asked to reset your password. Click the button to choose a new one.',
+                    'button' => 'Choose a new password',
+                    'link' => $link,
+                    'note' => "The link expires in 1 hour and works once. If you didn't ask for this, ignore this email; your password stays the same.",
+                ]));
             }
         }
         // Same answer whether or not the email exists (no account enumeration).
@@ -219,7 +313,7 @@ final class AuthController extends Controller
         }
         $this->consumeToken('reset', $token);
         // Bumping session_version signs the user out everywhere else.
-        DB::run('UPDATE users SET password_hash = ?, session_version = session_version + 1, email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?', [Auth::hash($password), now_utc(), now_utc(), $user['id']]);
+        DB::run('UPDATE users SET password_hash = ?, password_set = 1, session_version = session_version + 1, email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?', [Auth::hash($password), now_utc(), now_utc(), $user['id']]);
         Logger::info('Password reset', ['user' => $user['id']]);
         $this->ok('Password changed. Please sign in.', '/login');
     }

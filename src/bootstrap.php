@@ -52,3 +52,16 @@ set_exception_handler(static function (Throwable $e): void {
     }
     App\Core\Response::serverError($id, $e);
 });
+
+// Fatal errors (parse/compile errors, out of memory) bypass the exception handler: log them too.
+register_shutdown_function(static function (): void {
+    $err = error_get_last();
+    if ($err === null || !in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        return;
+    }
+    $id = bin2hex(random_bytes(4));
+    Logger::error("[$id] Fatal: " . $err['message'], ['file' => $err['file'] . ':' . $err['line']]);
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        App\Core\Response::serverError($id);
+    }
+});

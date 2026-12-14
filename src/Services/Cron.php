@@ -25,6 +25,7 @@ final class Cron
             RateLimiter::prune();
             DB::run('DELETE FROM user_tokens WHERE expires_at < ?', [gmdate('Y-m-d H:i:s', time() - 7 * 86400)]);
             DB::run('DELETE FROM ai_usage WHERE created_at < ?', [gmdate('Y-m-d H:i:s', time() - 180 * 86400)]);
+            DB::run('DELETE FROM login_events WHERE created_at < ?', [gmdate('Y-m-d H:i:s', time() - 90 * 86400)]);
         } catch (Throwable $e) {
             $out['error'] = Logger::exception($e);
         } finally {

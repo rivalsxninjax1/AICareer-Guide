@@ -30,7 +30,15 @@ final class AiManager
             'groq' => $compat('GROQ', 'groq', true, ['reasoning_effort' => env('GROQ_REASONING_EFFORT', 'low')]),
             'xai', 'grok' => $compat('XAI', 'xai'),
             'openai' => $compat('OPENAI', 'openai', true, ['reasoning_effort' => env('OPENAI_REASONING_EFFORT', 'low')]),
-            'gemini' => $compat('GEMINI', 'gemini'),
+            'gemini' => new GeminiProvider(
+                (string) env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+                env('GEMINI_API_KEY'),
+                (string) env('GEMINI_MODEL', 'gemini-3-flash-preview'),
+                env('GEMINI_THINKING_LEVEL', 'low'),
+                env('GEMINI_TEMPERATURE') !== null ? (float) env('GEMINI_TEMPERATURE') : null,
+            ),
+            // For older "AIza…" keys you can also use Gemini's OpenAI-compatible endpoint:
+            'gemini_openai' => $compat('GEMINI_OPENAI', 'gemini_openai'),
             'openrouter' => $compat('OPENROUTER', 'openrouter'),
             'ollama' => $compat('OLLAMA', 'ollama', false),
             'custom' => $compat('CUSTOM', 'custom', false),

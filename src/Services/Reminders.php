@@ -28,6 +28,10 @@ final class Reminders
             if ((int) $local->format('G') < (int) $user['reminder_hour'] || $user['last_reminded_on'] === $today) {
                 continue;
             }
+            // Only on the days the user planned to study (their "if-then" plan).
+            if (!in_array((int) $local->format('N'), CalendarFeed::studyDays($user), true)) {
+                continue;
+            }
             // Mark first so a crash or overlap never double-sends.
             $claimed = DB::run('UPDATE users SET last_reminded_on = ? WHERE id = ? AND (last_reminded_on IS NULL OR last_reminded_on <> ?)', [$today, $user['id'], $today])->rowCount();
             if ($claimed === 0) {

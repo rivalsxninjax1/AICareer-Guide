@@ -29,6 +29,8 @@ $r->get('/register', [AuthController::class, 'showRegister'], $guest);
 $r->post('/register', [AuthController::class, 'register'], $guest);
 $r->post('/logout', [AuthController::class, 'logout']);
 $r->get('/verify-email', [AuthController::class, 'verify']);
+$r->get('/auth/google', [AuthController::class, 'googleStart'], $guest);
+$r->get('/auth/google/callback', [AuthController::class, 'googleCallback']);
 $r->post('/verify-email/resend', [AuthController::class, 'resendVerification']);
 $r->get('/forgot-password', [AuthController::class, 'showForgot'], $guest);
 $r->post('/forgot-password', [AuthController::class, 'forgot'], $guest);
@@ -59,12 +61,15 @@ $r->post('/units/{id}/tasks', [TaskController::class, 'store'], $auth);
 $r->post('/tasks/{id}/status', [TaskController::class, 'status'], $auth);
 $r->post('/tasks/{id}', [TaskController::class, 'update'], $auth);
 $r->post('/tasks/{id}/delete', [TaskController::class, 'delete'], $auth);
+$r->post('/tasks/{id}/coach', [TaskController::class, 'coach'], $auth);
 
 $r->get('/settings', [SettingsController::class, 'show'], $auth);
 $r->post('/settings/notifications', [SettingsController::class, 'notifications'], $auth);
 $r->post('/settings/password', [SettingsController::class, 'password'], $auth);
 $r->get('/settings/export', [SettingsController::class, 'export'], $auth);
 $r->post('/settings/delete', [SettingsController::class, 'delete'], $auth);
+$r->post('/settings/calendar', [SettingsController::class, 'calendar'], $auth);
+$r->get('/calendar.ics', [SettingsController::class, 'feed']); // token in query string
 
 // Push notifications
 $r->get('/push/key', [PushController::class, 'key'], $auth);
@@ -76,6 +81,7 @@ $r->get('/api/notifications', [PushController::class, 'inApp'], $auth);
 
 // Admin
 $r->get('/admin', [AdminController::class, 'index'], ['admin' => true]);
+$r->get('/admin/users/{id}', [AdminController::class, 'showUser'], ['admin' => true]);
 $r->post('/admin/users/{id}/toggle', [AdminController::class, 'toggleUser'], ['admin' => true]);
 
 return $r;

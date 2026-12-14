@@ -18,7 +18,17 @@ final class MockProvider implements Provider
     public function complete(string $system, string $user, array $opts = []): AiResult
     {
         $ctx = $opts['context'] ?? [];
-        $data = ($opts['purpose'] ?? '') === 'month' ? $this->month($ctx) : $this->outline($ctx);
+        $data = match ($opts['purpose'] ?? '') {
+            'month' => $this->month($ctx),
+            'coach' => [
+                'explain' => '(Demo output from the mock AI provider.) This task builds a core skill for your target role. Focus on understanding why each step works, not just copying it.',
+                'steps' => ['Open the first resource and skim the outline', 'Work through the exercises in order, typing everything yourself', 'Write 3 lines of notes on what you learned', 'Commit any code to GitHub'],
+                'done_when' => 'You can do the exercise again without looking at the solution.',
+                'mistakes' => ['Copy-pasting instead of typing', 'Skipping the exercises and only reading'],
+                'self_test' => [['q' => 'What problem does this topic solve?', 'a' => 'Answer in your own words, then check the resource.'], ['q' => 'Name the two most important commands or ideas.', 'a' => 'Compare with your notes.'], ['q' => 'Where would you use this at work?', 'a' => 'One real example.']],
+            ],
+            default => $this->outline($ctx),
+        };
         $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return new AiResult((string) $json, (int) (strlen($system . $user) / 4), (int) (strlen((string) $json) / 4));
     }

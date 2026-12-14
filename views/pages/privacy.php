@@ -7,6 +7,8 @@
     <li>What you add to your profile: GitHub username, LinkedIn URL, target role, and any LinkedIn/CV text you paste or extract.</li>
     <li>Your analyses, learning paths, task progress and reminder settings.</li>
     <li>For browser notifications: the push address your browser gives us. Remove it any time in Settings.</li>
+    <li>If you use <strong>Continue with Google</strong>: your Google name, email address and profile picture link. We never see your Google password.</li>
+    <li>Sign-in history (time, IP address, browser) for 90 days, to spot suspicious access. The site admin can see it, along with the public profile details you add (name, GitHub, LinkedIn, target role) and your progress. Your CV text and task notes are not shown to the admin.</li>
   </ul>
   <h2>Who sees it</h2>
   <ul>

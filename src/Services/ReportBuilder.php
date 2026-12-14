@@ -120,7 +120,7 @@ final class ReportBuilder
             $system,
             $user,
             static fn (array $d) => CareerAnalyzer::validateOutline($d, $inputs),
-            ['purpose' => 'outline', 'max_tokens' => env_int('AI_MAX_TOKENS', 3500), 'context' => ['inputs' => $inputs, 'anchor' => CareerAnalyzer::anchorScore($inputs)]],
+            ['purpose' => 'outline', 'schema' => CareerAnalyzer::outlineSchema((int) $inputs['months']), 'max_tokens' => env_int('AI_MAX_TOKENS', 3500), 'context' => ['inputs' => $inputs, 'anchor' => CareerAnalyzer::anchorScore($inputs)]],
             (int) $r['user_id'],
             (int) $r['id']
         );
@@ -161,7 +161,7 @@ final class ReportBuilder
             $system,
             $user,
             static fn (array $d) => ['weeks' => CareerAnalyzer::validateMonth($d, $catalog, (int) $inputs['hours_per_week'])],
-            ['purpose' => 'month', 'max_tokens' => env_int('AI_MAX_TOKENS', 3500), 'context' => ['inputs' => $inputs, 'outline' => $out, 'month' => $index, 'catalog' => $catalog]],
+            ['purpose' => 'month', 'schema' => CareerAnalyzer::monthSchema(array_keys($catalog), $tasksPerWeek), 'max_tokens' => env_int('AI_MAX_TOKENS', 3500), 'context' => ['inputs' => $inputs, 'outline' => $out, 'month' => $index, 'catalog' => $catalog]],
             (int) $r['user_id'],
             (int) $r['id']
         );

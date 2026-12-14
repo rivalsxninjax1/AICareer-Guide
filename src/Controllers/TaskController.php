@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\AI\AiException;
+use App\AI\AiManager;
 use App\Core\DB;
+use App\Core\RateLimiter;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\CareerAnalyzer;
@@ -49,6 +52,15 @@ final class TaskController extends Controller
             $this->back($errors, '/paths/' . $task['path_id'] . '#task-' . $id);
         }
         $data['notes'] = Request::str('notes', 5000) ?: null;
+        // Optional: move the task to another week of the same path.
+        $unitId = Request::int('unit_id', (int) $task['unit_id']);
+        if ($unitId !== (int) $task['unit_id']) {
+            $ok = DB::value('SELECT id FROM units WHERE id = ? AND path_id = ?', [$unitId, $task['path_id']]);
+            if ($ok) {
+                $data['unit_id'] = $unitId;
+                $data['position'] = (int) DB::value('SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE unit_id = ?', [$unitId]);
+            }
+        }
         DB::update('tasks', $data + ['updated_at' => now_utc()], 'id = ? AND user_id = ?', [$id, $user['id']]);
         $this->ok('Task saved.', '/paths/' . $task['path_id'] . '#task-' . $id);
     }
@@ -84,6 +96,35 @@ final class TaskController extends Controller
         }
         DB::run("UPDATE paths SET status = 'active' WHERE id = ? AND status = 'completed'", [$unit['path_id']]);
         $this->ok('Task added.', '/paths/' . $unit['path_id'] . '#task-' . $taskId);
+    }
+
+    /** AI coach for one task (cached per task; regenerated only on request). */
+    public function coach(int $id): void
+    {
+        $user = $this->user();
+        $task = $this->own($id, (int) $user['id']);
+        $fresh = Request::str('refresh') === '1';
+        if ($task['coach_json'] && !$fresh) {
+            Response::json(['ok' => true, 'coach' => json_decode($task['coach_json'], true), 'cached' => true]);
+        }
+        $limit = env_int('AI_DAILY_COACH_PER_USER', 25);
+        if (!RateLimiter::hit('coach:' . $user['id'], $limit, 86400)) {
+            Response::json(['ok' => false, 'error' => "You've used today's $limit coach answers. Try again tomorrow."], 429);
+        }
+        $ctx = DB::one('SELECT u.title AS unit_title, m.title AS module_title, p.target_role FROM units u JOIN modules m ON m.id = u.module_id JOIN paths p ON p.id = u.path_id WHERE u.id = ?', [$task['unit_id']]);
+        $task['resources'] = DB::all('SELECT title, provider FROM task_resources WHERE task_id = ?', [$id]);
+        [$system, $prompt] = CareerAnalyzer::coachPrompt($task, $ctx, $ctx['target_role']);
+        @set_time_limit(120);
+        try {
+            $res = AiManager::json($system, $prompt, [CareerAnalyzer::class, 'validateCoach'], [
+                'purpose' => 'coach', 'schema' => CareerAnalyzer::coachSchema(), 'max_tokens' => 1800, 'context' => [],
+            ], (int) $user['id'], null);
+        } catch (AiException $e) {
+            $msg = $e->kind === 'rate_limit' ? 'The AI is busy right now. Try again in ' . ($e->retryAfter ?? 30) . ' seconds.' : $e->getMessage();
+            Response::json(['ok' => false, 'error' => $msg], $e->kind === 'rate_limit' ? 429 : 503);
+        }
+        DB::update('tasks', ['coach_json' => json_encode($res['data'], JSON_UNESCAPED_UNICODE), 'coach_at' => now_utc()], 'id = ?', [$id]);
+        Response::json(['ok' => true, 'coach' => $res['data'], 'cached' => false]);
     }
 
     public function delete(int $id): void

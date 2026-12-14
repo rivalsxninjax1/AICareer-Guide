@@ -1,5 +1,9 @@
 <h1>Create your account</h1>
 <p class="muted">Free. Takes a minute. Then add your GitHub and LinkedIn to get your verdict.</p>
+<?php if (App\Services\GoogleAuth::enabled()): ?>
+<a class="btn btn-ghost btn-block btn-google" href="/auth/google"><svg class="icon icon-lg" aria-hidden="true"><use href="/assets/img/icons.svg#google"></use></svg>Continue with Google</a>
+<p class="divider"><span>or</span></p>
+<?php endif; ?>
 <form method="post" action="/register" novalidate>
   <?= csrf_field() ?>
   <div class="hp" aria-hidden="true"><label for="website">Leave empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>

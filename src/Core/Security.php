@@ -12,7 +12,7 @@ final class Security
             "default-src 'self'",
             "script-src 'self'",
             "style-src 'self'",
-            "img-src 'self' data: https://avatars.githubusercontent.com",
+            "img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com",
             "font-src 'self'",
             "connect-src 'self'",
             "worker-src 'self' blob:",

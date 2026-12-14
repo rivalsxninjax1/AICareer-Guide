@@ -19,9 +19,9 @@ final class AdminController extends Controller
         $params = [];
         $where = '';
         if ($q !== '') {
-            $where = 'WHERE email LIKE ? OR name LIKE ?';
+            $where = 'WHERE u.email LIKE ? OR u.name LIKE ? OR u.github_username LIKE ?';
             $like = '%' . addcslashes($q, '%_\\') . '%';
-            $params = [$like, $like];
+            $params = [$like, $like, $like];
         }
         Response::view('admin/index', [
             'title' => 'Admin',
@@ -38,10 +38,36 @@ final class AdminController extends Controller
             ],
             'providers' => AiManager::status(),
             'errors' => DB::all('SELECT provider, model, error, created_at FROM ai_usage WHERE success = 0 ORDER BY id DESC LIMIT 8'),
-            'users' => DB::all("SELECT id, email, name, role, status, email_verified_at, last_login_at, created_at,
-                    (SELECT COUNT(*) FROM reports r WHERE r.user_id = users.id) AS reports
-                    FROM users $where ORDER BY id DESC LIMIT 100", $params),
+            'users' => DB::all("SELECT u.id, u.email, u.name, u.role, u.status, u.email_verified_at, u.last_login_at, u.created_at,
+                    u.google_sub, u.avatar_url, u.github_username, u.target_role, u.login_count,
+                    (SELECT COUNT(*) FROM reports r WHERE r.user_id = u.id) AS reports
+                    FROM users u $where ORDER BY COALESCE(u.last_login_at, u.created_at) DESC LIMIT 100", $params),
+            'signins' => DB::all('SELECT e.method, e.ip, e.user_agent, e.created_at, u.id AS user_id, u.name, u.email, u.avatar_url
+                    FROM login_events e JOIN users u ON u.id = e.user_id ORDER BY e.id DESC LIMIT 25'),
+            'signins24' => (int) DB::value('SELECT COUNT(DISTINCT user_id) FROM login_events WHERE created_at >= ?', [$since]),
+            'googleUsers' => (int) DB::value('SELECT COUNT(*) FROM users WHERE google_sub IS NOT NULL'),
             'brokenLinks' => DB::all('SELECT slug, title, url, last_status, last_checked_at FROM resources WHERE is_active = 1 AND (last_status = 0 OR last_status >= 400) ORDER BY slug'),
+        ]);
+    }
+
+    /** Read-only profile of one user: public details, progress and sign-in history. */
+    public function showUser(int $id): void
+    {
+        $u = DB::one('SELECT * FROM users WHERE id = ?', [$id]);
+        if (!$u) {
+            Response::abort(404, 'No such user.');
+        }
+        $path = \App\Services\PathService::current($id);
+        Response::view('admin/user', [
+            'title' => $u['name'] . ' (admin)',
+            'u' => $u,
+            'reports' => DB::all('SELECT id, status, target_role, months, readiness_score, github_score, profile_score, provider, created_at FROM reports WHERE user_id = ? ORDER BY id DESC LIMIT 10', [$id]),
+            'path' => $path,
+            'stats' => $path ? \App\Services\PathService::stats($path) : null,
+            'streak' => \App\Services\PathService::streak($u),
+            'signins' => DB::all('SELECT method, ip, user_agent, created_at FROM login_events WHERE user_id = ? ORDER BY id DESC LIMIT 30', [$id]),
+            'devices' => (int) DB::value('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?', [$id]),
+            'aiCalls' => (int) DB::value('SELECT COUNT(*) FROM ai_usage WHERE user_id = ?', [$id]),
         ]);
     }
 
