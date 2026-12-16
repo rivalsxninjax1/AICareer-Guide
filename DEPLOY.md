@@ -21,13 +21,8 @@ app can't live on Netlify itself.
 1. Sign up at oracle.com/cloud/free and pick a **home region** close to Nepal (e.g. Mumbai or Hyderabad).
 2. **Compute → Instances → Create instance**
    - Image: **Canonical Ubuntu 24.04**
-   - Shape: **VM.Standard.A1.Flex** (1 OCPU, 6 GB) or **VM.Standard.E2.1.Micro**, both Always Free
-   - Networking: if the public IPv4 switch is greyed out, first run **Networking → VCN Wizard →
-     Create VCN with Internet Connectivity**, then pick that VCN and its **public** subnet.
+   - Shape: **VM.Standard.E2.1.Micro** (Always Free) or Ampere A1 if available
    - Add your SSH public key, then create it.
-   - **"Out of capacity"** is common on free accounts: try the other shape, another availability
-     domain, or retry later (early morning in Asia often works). Upgrading to Pay As You Go fixes
-     it but needs a card and a temporary verification hold.
 3. Open the web ports: **Networking → Virtual cloud networks → your VCN → Security Lists →
    Default Security List → Add Ingress Rules**: source `0.0.0.0/0`, TCP, destination ports `80,443`.
 4. Copy the instance's **public IP address**.
@@ -56,22 +51,14 @@ block ports 80/443 in iptables by default), creates the database with a random p
 writes `.env`, runs migrations, sets up HTTPS with Let's Encrypt, and adds the cron jobs
 (reminders every 15 minutes, nightly backup).
 
-If HTTPS fails (DNS not pointing yet, or ports closed), the script says so and prints the one
-`certbot` command to re-run later. Everything else is already installed.
-
 ### 5. Add your keys and test
-The script already set `ADMIN_EMAILS`, `MAIL_USERNAME` and `MAIL_FROM_ADDRESS` to the `EMAIL` you passed.
 ```bash
-sudo nano /var/www/aicareer-guide/.env      # GEMINI_API_KEY, MAIL_DRIVER=smtp + MAIL_PASSWORD, GOOGLE_*, VAPID_*
-sudo systemctl reload php8.3-fpm
+sudo nano /var/www/aicareer-guide/.env      # set AI_PROVIDER=gemini, GEMINI_API_KEY, GITHUB_TOKEN, MAIL_* …
 cd /var/www/aicareer-guide
-sudo -u www-data php bin/console doctor      # lists anything still missing
 sudo -u www-data php bin/console ai:test     # checks the AI key
-sudo -u www-data php bin/console mail:test you@gmail.com
 sudo -u www-data php bin/console resources:check   # checks every learning link
 ```
-Open `https://career.yourdomain.com` and sign up with the `EMAIL` address; once it is verified
-(or you use Google) it becomes admin automatically. The admin page is `/admin`. Manual way:
+Open `https://career.yourdomain.com`, create your account, then make yourself admin:
 ```bash
 sudo -u www-data php bin/console user:admin you@example.com
 ```
@@ -127,29 +114,9 @@ REQUIRE_EMAIL_VERIFICATION=true
 
 For more volume, Brevo's free plan (300 emails/day) works the same way with its SMTP details.
 
-## Continue with Google (optional)
-1. console.cloud.google.com → new project → **Google Auth Platform** → Get started: app name,
-   support email, audience **External**.
-2. **Audience → Test users**: add your Gmail. While the app is in *Testing*, only test users can
-   sign in; click **Publish app** when you want everyone to.
-3. **Clients → Create client → Web application**, authorized redirect URIs:
-   `https://career.yourdomain.com/auth/google/callback` (and `http://127.0.0.1:8080/auth/google/callback`
-   for local testing — always open the local site at 127.0.0.1, not localhost).
-4. Put the ID and secret in `.env` as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, reload PHP.
-   `bin/console doctor` prints the exact redirect URI the app expects.
-
-The app uses a server-side "Continue with Google" button rather than the One Tap popup, so no
-Google script runs on your pages and the strict Content Security Policy stays intact.
-
-## Admin page
-`https://career.yourdomain.com/admin` (also in the sidebar for admins). Shows recent sign-ins with
-method, device and IP, every user's public profile and progress, AI usage and errors. Sign-in
-history is kept 90 days. Non-admins get 403.
-
 ## Security checklist after deploying
 - [ ] `APP_DEBUG=false`, `APP_ENV=production`, `APP_URL` starts with `https://`
 - [ ] `https://career.yourdomain.com/.env` returns 404
-- [ ] `sudo -u www-data php bin/console doctor` says **Ready**
-- [ ] `php bin/console ai:test` and `mail:test` work
+- [ ] `php bin/console ai:test` works
 - [ ] Create your account first, then set `REGISTRATION_OPEN=false` if you want it private
 - [ ] Copy `/var/backups/aicareer-guide/` off the server now and then

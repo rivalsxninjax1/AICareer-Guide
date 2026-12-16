@@ -16,7 +16,6 @@ declare(strict_types=1);
  *   push:test <email>       Queue a test notification and push it to that user's devices
  *   ai:test                 Send a tiny request to the configured AI provider
  *   mail:test <email>       Send a test email with the MAIL_* settings (e.g. Gmail)
- *   doctor                  Check the server and .env for anything missing before going live
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -47,7 +46,6 @@ switch ($cmd) {
 
     case 'cron':
         $res = Cron::run();
-        @file_put_contents(STORAGE_PATH . '/cache/cron-last-run', gmdate('c'));
         if (($argv[2] ?? '') === '-v') {
             out(json_encode($res, JSON_PRETTY_PRINT));
         }
@@ -133,90 +131,6 @@ switch ($cmd) {
         $res = AiManager::json('Reply with JSON only.', 'Return {"ok": true, "word": "<one word greeting>"}', static fn (array $d) => $d, ['purpose' => 'test', 'max_tokens' => 400], null, null);
         out('Response from ' . $res['provider'] . ': ' . json_encode($res['data']));
         break;
-
-    case 'doctor':
-        $bad = 0; $warn = 0;
-        $ok = static function (string $m): void { out("  ok    $m"); };
-        $no = static function (string $m) use (&$bad): void { $bad++; out("  FIX   $m"); };
-        $hm = static function (string $m) use (&$warn): void { $warn++; out("  note  $m"); };
-        $url = (string) env('APP_URL', '');
-        $local = (bool) preg_match('#^https?://(127\.0\.0\.1|localhost)(:|/|$)#', $url);
-        out('Checking ' . ($url ?: '(APP_URL not set)') . ($local ? '  [local]' : '  [production]'));
-
-        out('App');
-        version_compare(PHP_VERSION, '8.2.0', '>=') ? $ok('PHP ' . PHP_VERSION) : $no('PHP ' . PHP_VERSION . ' is too old, need 8.2+');
-        foreach (['pdo_mysql', 'curl', 'mbstring', 'openssl', 'json'] as $ext) {
-            extension_loaded($ext) || $no("PHP extension $ext is missing");
-        }
-        $url === '' ? $no('APP_URL is empty') : (!$local && !str_starts_with($url, 'https://') ? $no('APP_URL should start with https:// on a live site') : $ok("APP_URL $url"));
-        (!$local && env_bool('APP_DEBUG')) ? $no('APP_DEBUG=true on a live site shows error details to visitors; set false') : $ok('APP_DEBUG ' . (env_bool('APP_DEBUG') ? 'on (fine locally)' : 'off'));
-        foreach (['logs', 'sessions', 'cache'] as $d) {
-            is_writable(STORAGE_PATH . "/$d") || $no("storage/$d is not writable by " . (function_exists('posix_getpwuid') ? (posix_getpwuid(posix_geteuid())['name'] ?? 'this user') : 'this user'));
-        }
-        $envFile = BASE_PATH . '/.env';
-        if (!$local && is_file($envFile) && (fileperms($envFile) & 0004)) {
-            $no('.env is readable by every user on the server: sudo chmod 640 .env');
-        }
-
-        out('Database');
-        try {
-            DB::value('SELECT 1');
-            $ok('connected to ' . env('DB_NAME'));
-            $done = array_column(DB::all('SELECT version FROM schema_migrations'), 'version');
-            $pending = array_diff(array_map(static fn ($f) => basename($f, '.sql'), glob(BASE_PATH . '/database/migrations/*.sql') ?: []), $done);
-            $pending ? $no('migrations not applied: ' . implode(', ', $pending) . ' → php bin/console migrate') : $ok('migrations up to date');
-            $admins = (int) DB::value("SELECT COUNT(*) FROM users WHERE role = 'admin'");
-            $admins > 0 ? $ok("$admins admin account(s)") : (trim((string) env('ADMIN_EMAILS', '')) !== ''
-                ? $hm('no admin yet; ' . env('ADMIN_EMAILS') . ' becomes admin on first verified sign-in')
-                : $no('no admin and ADMIN_EMAILS is empty: set ADMIN_EMAILS or run user:admin <email>'));
-        } catch (\Throwable $e) {
-            $no('cannot connect: ' . $e->getMessage() . ' (is MySQL running? check DB_* in .env)');
-        }
-
-        out('AI');
-        foreach (AiManager::status() as $p) {
-            $p['configured'] ? $ok("{$p['role']}: {$p['name']} ({$p['model']})") : ($p['role'] === 'primary' ? $no("primary provider {$p['name']} has no API key") : $hm("{$p['role']} {$p['name']} not configured"));
-        }
-        env('AI_PROVIDER') === 'mock' && !$local && $no('AI_PROVIDER=mock on a live site gives fake analyses');
-        (string) env('GITHUB_TOKEN', '') === '' && $hm('GITHUB_TOKEN empty: GitHub allows 60 requests/hour without one (fine for light use)');
-
-        out('Email');
-        $smtp = env('MAIL_DRIVER', 'log') === 'smtp';
-        if ($smtp) {
-            ((string) env('MAIL_USERNAME', '') !== '' && (string) env('MAIL_PASSWORD', '') !== '') ? $ok('SMTP ' . env('MAIL_HOST') . ' as ' . env('MAIL_USERNAME') . ' (test: mail:test you@example.com)') : $no('MAIL_DRIVER=smtp but MAIL_USERNAME or MAIL_PASSWORD is empty');
-            (string) env('MAIL_FROM_ADDRESS', '') === '' && $no('MAIL_FROM_ADDRESS is empty');
-        } else {
-            $local ? $hm('emails go to storage/logs/mail.log (MAIL_DRIVER=log)') : $no('MAIL_DRIVER is not smtp: users get no verification or reset emails');
-        }
-        if (env_bool('REQUIRE_EMAIL_VERIFICATION')) {
-            $smtp ? $ok('email verification required') : $no('REQUIRE_EMAIL_VERIFICATION=true without SMTP locks every new user out');
-        } else {
-            $local ? $hm('email verification off') : $hm('email verification off: turn REQUIRE_EMAIL_VERIFICATION=true once mail:test works');
-        }
-
-        out('Google sign-in');
-        $gid = (string) env('GOOGLE_CLIENT_ID', ''); $gsec = (string) env('GOOGLE_CLIENT_SECRET', '');
-        if ($gid === '' && $gsec === '') {
-            $hm('off (no GOOGLE_CLIENT_ID); the button is hidden');
-        } elseif ($gid === '' || $gsec === '') {
-            $no('only one of GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET is set');
-        } else {
-            str_ends_with($gid, '.apps.googleusercontent.com') ? $ok('enabled') : $no('GOOGLE_CLIENT_ID should end in .apps.googleusercontent.com');
-            out('        Google Cloud → Clients → Authorized redirect URI must be exactly: ' . App\Services\GoogleAuth::redirectUri());
-        }
-
-        out('Notifications and cron');
-        ((string) env('VAPID_PUBLIC_KEY', '') !== '' && (string) env('VAPID_PRIVATE_KEY_PEM_B64', '') !== '') ? $ok('push keys set') : $hm('push off: php bin/console vapid:generate and paste both lines into .env');
-        $cronLog = STORAGE_PATH . '/cache/cron-last-run';
-        if (is_file($cronLog)) {
-            time() - (int) filemtime($cronLog) < 3600 ? $ok('cron ran in the last hour') : $no('cron has not run for over an hour (check /etc/cron.d/aicareer-guide)');
-        } else {
-            $local ? $hm('cron not set up (only needed on the server)') : ((string) env('CRON_MODE', '') === 'web' ? $hm('CRON_MODE=web: reminders run on page visits') : $no('cron has never run: reminders and background reports need it'));
-        }
-
-        out();
-        out($bad ? "$bad thing(s) to fix, $warn note(s)." : "Ready. $warn note(s), nothing blocking.");
-        exit($bad ? 1 : 0);
 
     default:
         $doc = (string) file_get_contents(__FILE__);
