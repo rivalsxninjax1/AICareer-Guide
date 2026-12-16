@@ -451,3 +451,22 @@ dialog#dlg-coach { width: min(680px, calc(100vw - 32px)); }
 .dl dt { color: var(--ink-3); font-size: .9rem; }
 .dl dd { margin: 0; overflow-wrap: anywhere; }
 .grid > .panel + .panel { margin-top: 0; }
+
+/* Universal careers: profile links, quick wins, visibility plan */
+.input-short { max-width: 9rem; }
+.stack-sm { display: grid; gap: .5rem; }
+.link-row { display: flex; gap: .5rem; align-items: center; }
+.link-row .input { flex: 1; }
+.link-row .badge { white-space: nowrap; }
+h2 .badge, h3 .badge { font-size: .72rem; font-weight: 600; vertical-align: middle; }
+.checklist { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.checklist li { display: flex; gap: .6rem; align-items: flex-start; }
+.checklist li .icon { flex: none; margin-top: .15rem; color: var(--trail); }
+.vis-plan { display: grid; gap: .75rem; }
+.vis-item { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: .25rem 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.vis-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.vis-item .cadence { grid-column: 2; }
+@media (max-width: 600px) { .vis-item { grid-template-columns: 1fr; } .vis-item .cadence { grid-column: 1; } }
+.badge-type[data-type="share"], .badge-type[data-type="network"] { background: var(--blaze-tint); color: var(--blaze-ink); }
+.check-list-evidence .check { margin-bottom: .75rem; }
+.score-split > .panel { margin-top: 0; }

@@ -15,7 +15,7 @@ final class PagesController extends Controller
         if (Auth::check()) {
             Response::redirect('/dashboard');
         }
-        Response::view('pages/home', ['title' => 'AI career roadmap from your GitHub & LinkedIn', 'roles' => Careers::names()], 200, 'public');
+        Response::view('pages/home', ['title' => 'AI career roadmap for your first professional job', 'roles' => Careers::names()], 200, 'public');
     }
 
     public function privacy(): void

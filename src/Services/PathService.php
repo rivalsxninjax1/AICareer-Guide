@@ -82,7 +82,7 @@ final class PathService
                             'created_at' => $now,
                             'updated_at' => $now,
                         ]);
-                        self::attachResources($taskId, $t['resources'] ?? [], $t['search'] ?? $t['title']);
+                        self::attachResources($taskId, $t['resources'] ?? [], $t['links'] ?? [], $t['search'] ?? $t['title'], $t['type']);
                     }
                 }
             }
@@ -91,9 +91,15 @@ final class PathService
         });
     }
 
-    private static function attachResources(int $taskId, array $slugs, string $search): void
+    private static function attachResources(int $taskId, array $slugs, array $links, string $search, string $type = 'read'): void
     {
         $added = 0;
+        foreach (array_slice($links, 0, 2) as $l) {
+            if (!empty($l['url']) && WebLinks::trusted($l['url']) !== null) {
+                DB::insert('task_resources', ['task_id' => $taskId, 'resource_id' => null, 'title' => mb_substr((string) ($l['title'] ?? $l['provider']), 0, 200), 'url' => $l['url'], 'provider' => mb_substr((string) ($l['provider'] ?? 'Free resource'), 0, 80), 'kind' => 'link']);
+                $added++;
+            }
+        }
         foreach ($slugs as $slug) {
             $r = ResourceCatalog::find($slug);
             if ($r) {
@@ -101,7 +107,7 @@ final class PathService
                 $added++;
             }
         }
-        if ($added === 0) {
+        if ($added === 0 && !in_array($type, ['share', 'network', 'setup', 'apply'], true)) {
             foreach (array_slice(ResourceCatalog::searchLinks($search), 0, 1) as $l) {
                 DB::insert('task_resources', ['task_id' => $taskId, 'resource_id' => null] + $l);
             }

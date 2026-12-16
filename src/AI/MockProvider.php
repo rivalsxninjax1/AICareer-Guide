@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\AI;
 
 use App\Services\Careers;
+use App\Services\WebLinks;
 
 /**
  * Offline provider (AI_PROVIDER=mock). Produces deterministic, schema-valid output so the
@@ -37,7 +38,8 @@ final class MockProvider implements Provider
     {
         $in = $ctx['inputs'] ?? ['target_role' => 'Software Engineer', 'months' => 3];
         $role = $in['target_role'];
-        $skills = Careers::get($role)['skills'];
+        $cfg = Careers::get($role, $in['field'] ?? null);
+        $skills = $cfg['skills'];
         $months = max(1, (int) $in['months']);
         $anchor = (int) ($ctx['anchor'] ?? 30);
         $roadmap = [];
@@ -64,10 +66,17 @@ final class MockProvider implements Provider
             ],
             'strengths' => ['You already code regularly', 'You are learning in public', 'Clear career target'],
             'skill_gaps' => array_map(static fn ($s, $i) => ['skill' => $s, 'priority' => $i < 2 ? 'high' : ($i < 4 ? 'medium' : 'low'), 'why' => "Most $role job posts ask for $s."], array_slice($skills, 0, 5), range(0, 4)),
-            'profile_actions' => [
-                ['area' => 'github', 'action' => 'Add a README with screenshots and setup steps to your top 3 repositories.'],
-                ['area' => 'github', 'action' => 'Create a profile README that states your target role and best projects.'],
+            'profile_actions' => array_values(array_filter([
+                $cfg['github'] ? ['area' => 'github', 'action' => 'Add a README with screenshots and setup steps to your top 3 repositories.'] : null,
                 ['area' => 'linkedin', 'action' => "Rewrite your headline to name the role you want: \"Aspiring $role | " . $skills[0] . '"'],
+                ['area' => 'cv', 'action' => 'Put a 3-line summary at the top of your CV naming the role and your two strongest skills.'],
+                ['area' => 'portfolio', 'action' => 'Publish your best 3 pieces of work with what you did and the result.'],
+            ])),
+            'quick_wins' => ['Rename your CV file to Firstname-Lastname-CV.pdf', 'Use a professional email address on your CV', "Turn on LinkedIn \"Open to work\" for $role roles"],
+            'visibility_plan' => [
+                ['channel' => 'LinkedIn', 'action' => 'Post a short summary of each finished piece of work with a screenshot.', 'cadence' => 'every 2 weeks'],
+                ['channel' => WebLinks::PLATFORM_LABELS[$cfg['presence'][0]] ?? 'Portfolio', 'action' => 'Add every finished project with a short write-up.', 'cadence' => 'monthly'],
+                ['channel' => 'Networking', 'action' => "Comment thoughtfully on 3 posts by $role professionals.", 'cadence' => 'weekly'],
             ],
             'project_ideas' => [
                 ['title' => 'Portfolio capstone', 'description' => "An end-to-end project that shows " . implode(', ', array_slice($skills, 0, 3)) . '.', 'skills' => array_slice($skills, 0, 3), 'difficulty' => 'intermediate'],
@@ -87,10 +96,13 @@ final class MockProvider implements Provider
         foreach ($month['weeks'] as $i => $w) {
             $r1 = $slugs[($i * 2 + ($ctx['month'] ?? 0)) % max(1, count($slugs))] ?? null;
             $r2 = $slugs[($i * 2 + 1 + ($ctx['month'] ?? 0)) % max(1, count($slugs))] ?? null;
+            $extra = array_values(array_filter(array_map('trim', explode(',', (string) env('MOCK_EXTRA_LINKS', '')))));
+            $links = $extra ? array_map(static fn ($u) => ['url' => $u, 'title' => 'Free lesson'], $extra) : [['url' => 'https://www.khanacademy.org/', 'title' => 'Khan Academy']];
             $weeks[] = ['tasks' => [
-                ['title' => 'Study: ' . $w['title'], 'type' => 'read', 'hours' => round($hours * 0.3, 1), 'description' => 'Work through the material and take short notes.', 'resources' => array_values(array_filter([$r1])), 'search' => $w['title']],
+                ['title' => 'Study: ' . $w['title'], 'type' => 'read', 'hours' => round($hours * 0.3, 1), 'description' => 'Work through the material and take short notes.', 'resources' => array_values(array_filter([$r1])), 'links' => $i === 0 ? $links : [], 'search' => $w['title']],
                 ['title' => 'Hands-on lab: ' . $w['title'], 'type' => 'lab', 'hours' => round($hours * 0.4, 1), 'description' => 'Do the exercises until you can repeat them without help.', 'resources' => array_values(array_filter([$r2])), 'search' => $w['title'] . ' exercises'],
-                ['title' => $i === 3 ? 'Review the month and publish your project' : 'Build: add this to your project', 'type' => $i === 3 ? 'review' : 'build', 'hours' => round($hours * 0.3, 1), 'description' => 'Commit your work to GitHub with a clear message and README update.', 'resources' => [], 'search' => $w['title'] . ' project'],
+                ['title' => $i === 3 ? 'Review the month and publish your project' : 'Build: add this to your project', 'type' => $i === 3 ? 'review' : 'build', 'hours' => round($hours * 0.25, 1), 'description' => 'Save your work where others can see it, with a short note on what you did.', 'resources' => [], 'links' => [], 'search' => $w['title'] . ' project'],
+                ['title' => 'Post on LinkedIn: one thing you learned about ' . $w['title'], 'type' => 'share', 'hours' => 0.5, 'description' => '100-150 words plus a screenshot of your work. Tag the skill.', 'resources' => [], 'links' => [], 'search' => ''],
             ]];
         }
         return ['weeks' => $weeks];

@@ -329,51 +329,118 @@
     f.addEventListener('submit', function () { var b = $('button[type="submit"]', f); setTimeout(function () { b.disabled = true; b.textContent = 'Starting…'; }, 0); });
   });
 
-  // ── Profile: LinkedIn/CV PDF → text, entirely in the browser ─────────────────
-  var pdfInput = $('[data-pdf-input]'), textArea = $('[data-profile-text]'), counter = $('[data-char-count]');
-  if (textArea && counter) {
-    textArea.addEventListener('input', function () { counter.textContent = textArea.value.length; });
-  }
-  if (pdfInput && textArea) {
-    var status = $('[data-pdf-status]');
-    pdfInput.addEventListener('change', function () {
-      var file = pdfInput.files && pdfInput.files[0];
-      if (!file) return;
-      if (file.size > 10 * 1024 * 1024) { status.textContent = 'That file is larger than 10 MB.'; return; }
-      status.textContent = 'Reading your PDF…';
-      import('/assets/vendor/pdfjs/pdf.min.mjs').then(function (pdfjs) {
-        pdfjs.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdfjs/pdf.worker.min.mjs';
-        return file.arrayBuffer().then(function (buf) {
-          return pdfjs.getDocument({ data: buf, isEvalSupported: false, disableFontFace: true }).promise;
-        }).then(function (doc) {
-          var pages = [];
-          var chain = Promise.resolve();
-          for (var i = 1; i <= Math.min(doc.numPages, 15); i++) {
-            (function (n) {
-              chain = chain.then(function () { return doc.getPage(n); }).then(function (page) { return page.getTextContent(); }).then(function (tc) {
-                var out = '', lastY = null;
-                tc.items.forEach(function (it) {
-                  var y = it.transform ? Math.round(it.transform[5]) : null;
-                  if (lastY !== null && y !== lastY) out += '\n';
-                  out += it.str;
-                  if (it.hasEOL) out += '\n';
-                  lastY = y;
-                });
-                pages.push(out);
-              });
-            })(i);
-          }
-          return chain.then(function () {
-            var text = pages.join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').replace(/Page \d+ of \d+/g, '').trim();
-            if (text.length < 50) { status.textContent = 'No text found in that PDF (it may be a scanned image). Paste your text instead.'; return; }
-            textArea.value = text.slice(0, 20000);
-            if (counter) counter.textContent = textArea.value.length;
-            status.textContent = 'Loaded ' + doc.numPages + ' page(s). Check the text below, remove anything private, then save.';
+  // ── Profile: CV / LinkedIn file → text, entirely in the browser ─────────────
+  // The file never leaves the device: only the text the person sees (and can edit) is saved.
+  $$('[data-doc-text]').forEach(function (ta) {
+    var c = document.getElementById(ta.getAttribute('data-counter'));
+    if (c) ta.addEventListener('input', function () { c.textContent = ta.value.length; });
+  });
+
+  function pdfText(buf) {
+    return import('/assets/vendor/pdfjs/pdf.min.mjs').then(function (pdfjs) {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdfjs/pdf.worker.min.mjs';
+      return pdfjs.getDocument({ data: buf, isEvalSupported: false, disableFontFace: true }).promise;
+    }).then(function (doc) {
+      var pages = [], chain = Promise.resolve();
+      for (var i = 1; i <= Math.min(doc.numPages, 15); i++) {
+        (function (n) {
+          chain = chain.then(function () { return doc.getPage(n); }).then(function (page) { return page.getTextContent(); }).then(function (tc) {
+            var out = '', lastY = null;
+            tc.items.forEach(function (it) {
+              var y = it.transform ? Math.round(it.transform[5]) : null;
+              if (lastY !== null && y !== lastY) out += '\n';
+              out += it.str;
+              if (it.hasEOL) out += '\n';
+              lastY = y;
+            });
+            pages.push(out);
           });
-        });
-      }).catch(function () { status.textContent = 'Could not read that PDF. Paste your profile text instead.'; });
+        })(i);
+      }
+      return chain.then(function () { return pages.join('\n\n').replace(/Page \d+ of \d+/g, ''); });
     });
   }
+
+  // .docx is a zip file: find word/document.xml through the zip's central directory, inflate it
+  // with the browser's built-in DecompressionStream, then read paragraph text from the XML.
+  function docxText(buf) {
+    var v = new DataView(buf), eocd = -1;
+    for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
+      if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) return Promise.reject(new Error('not a zip'));
+    var count = v.getUint16(eocd + 10, true), p = v.getUint32(eocd + 16, true), dec = new TextDecoder();
+    for (var n = 0; n < count && p + 46 <= buf.byteLength; n++) {
+      if (v.getUint32(p, true) !== 0x02014b50) break;
+      var method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true);
+      var nameLen = v.getUint16(p + 28, true), extraLen = v.getUint16(p + 30, true), commentLen = v.getUint16(p + 32, true);
+      var local = v.getUint32(p + 42, true);
+      var name = dec.decode(new Uint8Array(buf, p + 46, nameLen));
+      if (name === 'word/document.xml') {
+        var start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+        var data = new Uint8Array(buf, start, size);
+        var xmlPromise = method === 0 ? Promise.resolve(dec.decode(data))
+          : method === 8 && window.DecompressionStream
+            ? new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
+            : Promise.reject(new Error('unsupported'));
+        return xmlPromise.then(function (xml) {
+          var doc = new DOMParser().parseFromString(xml, 'application/xml');
+          var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', lines = [];
+          Array.prototype.forEach.call(doc.getElementsByTagNameNS(W, 'p'), function (para) {
+            var line = '';
+            Array.prototype.forEach.call(para.getElementsByTagNameNS(W, '*'), function (el) {
+              if (el.localName === 't') line += el.textContent;
+              else if (el.localName === 'tab') line += ' ';
+              else if (el.localName === 'br') line += '\n';
+            });
+            lines.push(line);
+          });
+          return lines.join('\n');
+        });
+      }
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    return Promise.reject(new Error('no document'));
+  }
+
+  $$('[data-doc-input]').forEach(function (input) {
+    var ta = document.getElementById(input.getAttribute('data-doc-input'));
+    var status = document.getElementById(input.getAttribute('data-status'));
+    var counter = ta && document.getElementById(ta.getAttribute('data-counter'));
+    if (!ta || !status) return;
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var name = file.name.toLowerCase();
+      if (file.size > 10 * 1024 * 1024) { status.textContent = 'That file is larger than 10 MB.'; return; }
+      if (/\.doc$/.test(name)) { status.textContent = 'Old .doc files cannot be read. In Word, use File > Save As > .docx or PDF, then try again.'; return; }
+      var isPdf = /\.pdf$/.test(name) || file.type === 'application/pdf';
+      var isDocx = /\.docx$/.test(name);
+      if (!isPdf && !isDocx) { status.textContent = 'Please choose a PDF or Word (.docx) file.'; return; }
+      status.textContent = 'Reading your file on this device…';
+      file.arrayBuffer().then(function (buf) { return isPdf ? pdfText(buf) : docxText(buf); }).then(function (text) {
+        text = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        if (text.length < 50) { status.textContent = 'No text found in that file (it may be a scanned image). Paste your text instead.'; return; }
+        ta.value = text.slice(0, 20000);
+        if (counter) counter.textContent = ta.value.length;
+        input.value = '';
+        status.textContent = 'Read ' + file.name + '. The file was not uploaded. Check the text, remove anything private (phone, address), then save.';
+      }).catch(function () { status.textContent = 'Could not read that file. Paste the text instead.'; });
+    });
+  });
+
+  // ── Role picker: "Other" shows a box to type any role + its field ───────────
+  $$('[data-role-select]').forEach(function (sel) {
+    var box = document.getElementById(sel.getAttribute('data-role-select'));
+    if (!box) return;
+    var sync = function () {
+      var other = sel.value === '__other';
+      box.hidden = !other;
+      $$('input, select', box).forEach(function (el) { el.required = other; });
+    };
+    sel.addEventListener('change', sync);
+    sync();
+  });
 
   // ── Time zone helper ─────────────────────────────────────────────────────────
   var tzSel = $('[data-timezone]');

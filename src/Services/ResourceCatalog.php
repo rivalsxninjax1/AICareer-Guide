@@ -51,9 +51,9 @@ final class ResourceCatalog
     }
 
     /** Resources relevant to a role, ranked by how many of the role's tags they match. */
-    public static function forRole(string $role, string $experience = 'beginner', int $limit = 45): array
+    public static function forRole(string $role, string $experience = 'beginner', int $limit = 45, ?string $field = null): array
     {
-        $roleTags = Careers::get($role)['tags'];
+        $roleTags = Careers::get($role, $field)['tags'];
         $scored = [];
         foreach (self::all() as $slug => $r) {
             $tags = array_map('trim', explode(',', $r['tags']));

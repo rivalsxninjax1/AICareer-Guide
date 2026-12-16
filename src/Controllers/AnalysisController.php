@@ -23,7 +23,9 @@ final class AnalysisController extends Controller
         Response::view('reports/create', [
             'title' => 'New analysis',
             'user' => $user,
-            'roles' => Careers::names(),
+            'groups' => Careers::grouped(),
+            'fields' => Careers::FIELDS,
+            'links' => ReportBuilder::userLinks($user),
             'limit' => env_int('AI_DAILY_ANALYSES_PER_USER', 5),
             'usedToday' => $usedToday,
             'aiReady' => $primary && $primary['configured'],
@@ -33,24 +35,26 @@ final class AnalysisController extends Controller
     public function store(): void
     {
         $user = $this->user();
-        $role = Request::str('target_role', 80);
+        [$role, $field, $roleError] = Careers::fromForm(Request::str('target_role', 80), Request::str('custom_role', 80), Request::str('career_field', 40));
         $months = Request::int('months', 3);
         $hours = Request::int('hours_per_week', (int) $user['hours_per_week']);
-        $useGithub = Request::str('use_github') === '1' && !empty($user['github_username']);
-        $useProfile = Request::str('use_profile') === '1' && mb_strlen((string) $user['profile_text']) >= 50;
+        $hasLinks = !empty($user['linkedin_url']) || !empty($user['portfolio_url']) || ReportBuilder::userLinks($user) !== [];
+        $use = [
+            'github' => Request::str('use_github') === '1' && !empty($user['github_username']),
+            'cv' => Request::str('use_cv') === '1' && mb_strlen((string) $user['profile_text']) >= 50,
+            'linkedin' => Request::str('use_linkedin') === '1' && mb_strlen((string) ($user['linkedin_text'] ?? '')) >= 50,
+            'links' => Request::str('use_links') === '1' && $hasLinks,
+        ];
 
         $errors = [];
-        if (!Careers::exists($role)) {
-            $errors[] = 'Please choose a target role.';
+        if ($role === null) {
+            $errors[] = $roleError ?? 'Please choose a target role.';
         }
         if ($months < 1 || $months > 12) {
             $errors[] = 'Choose between 1 and 12 months.';
         }
         if ($hours < 1 || $hours > 60) {
             $errors[] = 'Hours per week must be between 1 and 60.';
-        }
-        if (!$useGithub && !$useProfile) {
-            $errors[] = 'Add your GitHub username or LinkedIn/CV text on your Profile first, so there is something real to analyse.';
         }
         $limit = env_int('AI_DAILY_ANALYSES_PER_USER', 5);
         $used = (int) DB::value('SELECT COUNT(*) FROM reports WHERE user_id = ? AND created_at >= ?', [$user['id'], gmdate('Y-m-d H:i:s', time() - 86400)]);
@@ -65,8 +69,8 @@ final class AnalysisController extends Controller
             $this->back($errors, '/analyze');
         }
         // Remember the chosen role/hours on the profile.
-        DB::update('users', ['target_role' => $role, 'hours_per_week' => $hours, 'updated_at' => now_utc()], 'id = ?', [$user['id']]);
-        $id = ReportBuilder::create($user, $role, $months, $hours, $useGithub, $useProfile);
+        DB::update('users', ['target_role' => $role, 'career_field' => $field, 'hours_per_week' => $hours, 'updated_at' => now_utc()], 'id = ?', [$user['id']]);
+        $id = ReportBuilder::create($user, $role, $field, $months, $hours, $use);
         Response::redirect('/reports/' . $id);
     }
 

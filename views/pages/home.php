@@ -1,7 +1,7 @@
 <section class="hero">
   <div>
-    <h1>Find out how ready you are for your first tech job, then close the gap.</h1>
-    <p class="lead">Connect your GitHub and LinkedIn. You get an honest verdict based on your real work, and a week-by-week learning path built only from free resources, with progress tracking and reminders.</p>
+    <h1>Find out how ready you are for your first professional job, then close the gap.</h1>
+    <p class="lead">IT, business, finance, marketing, design or engineering. Add your CV and whatever shows your work. You get an honest verdict, a week-by-week plan built from free resources, and concrete steps to get noticed by employers, with progress tracking and reminders.</p>
     <div class="row">
       <?php if (env_bool('REGISTRATION_OPEN', true)): ?><a class="btn" href="/register">Get my verdict</a><?php endif; ?>
       <a class="btn btn-ghost" href="/login">Sign in</a>
@@ -32,9 +32,9 @@
 <section class="section">
   <h2>How it works</h2>
   <ol class="steps">
-    <li><h3>Add your real profiles</h3><p class="muted">Your GitHub username, and your LinkedIn PDF export or CV. We read public GitHub data through GitHub's official API. Your PDF is read in your browser and never uploaded.</p></li>
-    <li><h3>Get an honest verdict</h3><p class="muted">A readiness score backed by evidence: repos, READMEs, activity, skills on your profile. Then the gaps that matter most for your target role.</p></li>
-    <li><h3>Follow the path</h3><p class="muted">One click turns the plan into weekly tasks with free resources. Tick them off, edit anything, get reminders, and watch your readiness climb.</p></li>
+    <li><h3>Add what you have</h3><p class="muted">Your CV (PDF or Word), LinkedIn export, portfolio, Behance, Kaggle or GitHub. All optional. Files are read in your browser and never uploaded.</p></li>
+    <li><h3>Get an honest verdict</h3><p class="muted">A readiness score backed by evidence from your CV, profiles and public work, judged by what your field expects. Then the gaps that matter most.</p></li>
+    <li><h3>Follow the path</h3><p class="muted">One click turns the plan into weekly tasks: skills to learn, small fixes to your CV and profiles, and what to post or share each week. Tick them off, edit anything, get reminders.</p></li>
   </ol>
 </section>
 
@@ -42,11 +42,14 @@
   <div class="grid grid-2">
     <div>
       <h2>Only free resources</h2>
-      <p class="muted">The AI can't invent links. It picks from a checked list of free courses, docs and labs: CS50, freeCodeCamp, The Odin Project, TryHackMe's free rooms, PortSwigger Academy, Kaggle Learn and more. When nothing fits, you get a free search link instead.</p>
+      <p class="muted">The AI can only link to trusted free sites (Khan Academy, MIT OpenCourseWare, Coursera and edX audit, HubSpot Academy, freeCodeCamp, Microsoft Learn and more) or to a hand-checked list of courses and labs. Every link is tested before you see it; broken ones become a free search link.</p>
     </div>
     <div>
       <h2>Roles we cover</h2>
-      <p class="muted"><?= e(implode(', ', $roles)) ?>.</p>
+      <?php foreach (App\Services\Careers::grouped() as $g): ?>
+        <p class="small"><strong><?= e($g['label']) ?>:</strong> <span class="muted"><?= e(implode(', ', $g['roles'])) ?></span></p>
+      <?php endforeach; ?>
+      <p class="small muted">Not listed? Type your own role in the same fields.</p>
     </div>
   </div>
 </section>

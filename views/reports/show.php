@@ -2,6 +2,12 @@
 /** @var array $report @var array $inputs @var ?array $result @var ?array $path @var ?array $previous @var array $catalog @var string $today */
 $gh = $inputs['github'] ?? null;
 $pr = $inputs['profile'] ?? null;
+$li = $inputs['linkedin'] ?? null;
+$ps = $inputs['presence'] ?? null;
+$legacy = !array_key_exists('presence', $inputs ?? []); // made before universal careers
+$roleCfg = App\Services\Careers::get($report['target_role'], $inputs['field'] ?? null);
+$areaLabels = ['linkedin' => 'LinkedIn', 'cv' => 'CV', 'portfolio' => 'Portfolio', 'github' => 'GitHub', 'online' => 'Online', 'networking' => 'Networking'];
+$platformLabels = App\Services\WebLinks::PLATFORM_LABELS;
 $sevBadge = ['high' => 'badge-high', 'medium' => 'badge-medium', 'low' => 'badge-low', 'good' => 'badge-good'];
 $sevText = ['high' => 'Fix first', 'medium' => 'Improve', 'low' => 'Nice to have', 'good' => 'Strength'];
 $labels = ['activity' => 'Activity', 'original_work' => 'Original work', 'documentation' => 'Documentation', 'presentation' => 'Presentation', 'relevance' => 'Role relevance'];
@@ -78,6 +84,31 @@ $circ = 2 * M_PI * 52;
 </section>
 
 <div class="score-split">
+  <?php $docPanels = $legacy ? [['LinkedIn / CV', 'linkedin', $pr]] : [['CV', 'file', $pr], ['LinkedIn', 'linkedin', $li]]; ?>
+  <?php foreach ($docPanels as [$title, $ico, $d]): ?>
+  <section class="panel">
+    <div class="panel-head"><h2 class="row"><?= icon($ico) ?><?= e($title) ?></h2><?php if ($d && $d['provided']): ?><strong><?= (int) $d['score'] ?>/100</strong><?php endif; ?></div>
+    <?php if ($d && $d['provided']): ?>
+      <p class="small muted">Sections found: <?= e(implode(', ', $d['sections']) ?: 'none') ?>.</p>
+      <p class="small"><strong>Skills mentioned:</strong> <?= e(implode(', ', $d['matched_skills']) ?: 'none of the core skills') ?></p>
+      <p class="small"><strong>Missing:</strong> <?= e(implode(', ', $d['missing_skills'])) ?></p>
+    <?php else: ?><p class="muted">Not included in this analysis.</p><?php endif; ?>
+  </section>
+  <?php endforeach; ?>
+  <?php if (!$legacy): ?>
+  <section class="panel">
+    <div class="panel-head"><h2 class="row"><?= icon('globe') ?>Online presence</h2><?php if ($ps && $ps['provided']): ?><strong><?= (int) $ps['score'] ?>/100</strong><?php endif; ?></div>
+    <?php if ($ps && $ps['provided']): ?>
+      <p class="small"><strong>Found on:</strong> <?= e(implode(', ', array_map(static fn ($p) => $platformLabels[$p] ?? $p, $ps['platforms']))) ?></p>
+      <?php foreach ($ps['pages'] as $pg): ?>
+        <p class="small muted"><?= $pg['ok'] ? icon('check', 'icon icon-xs') : icon('alert', 'icon icon-xs') ?>
+          <a href="<?= e($pg['url']) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e(App\Services\WebLinks::host($pg['url'])) ?></a><?= $pg['ok'] ? ($pg['title'] !== '' ? ': ' . e(mb_substr($pg['title'], 0, 70)) : '') : ': could not be read' ?></p>
+      <?php endforeach; ?>
+      <p class="small muted">Employers in <?= e(mb_strtolower($roleCfg['field_label'])) ?> usually look at: <?= e(implode(', ', array_map(static fn ($p) => $platformLabels[$p] ?? $p, array_slice($roleCfg['presence'], 0, 3)))) ?>.</p>
+    <?php else: ?><p class="muted">No portfolio or profile links were included.</p><?php endif; ?>
+  </section>
+  <?php endif; ?>
+  <?php if ($gh || $legacy || $roleCfg['github']): ?>
   <section class="panel">
     <div class="panel-head"><h2 class="row"><?= icon('github') ?>GitHub</h2><?php if ($gh): ?><strong><?= (int) $gh['score'] ?>/100</strong><?php endif; ?></div>
     <?php if ($gh): ?>
@@ -88,14 +119,7 @@ $circ = 2 * M_PI * 52;
       <?php endforeach; ?>
     <?php else: ?><p class="muted">Not included in this analysis.</p><?php endif; ?>
   </section>
-  <section class="panel">
-    <div class="panel-head"><h2 class="row"><?= icon('linkedin') ?>LinkedIn / CV</h2><?php if ($pr && $pr['provided']): ?><strong><?= (int) $pr['score'] ?>/100</strong><?php endif; ?></div>
-    <?php if ($pr && $pr['provided']): ?>
-      <p class="small muted">Sections found: <?= e(implode(', ', $pr['sections']) ?: 'none') ?>.</p>
-      <p class="small"><strong>Skills mentioned:</strong> <?= e(implode(', ', $pr['matched_skills']) ?: 'none of the core skills') ?></p>
-      <p class="small"><strong>Missing:</strong> <?= e(implode(', ', $pr['missing_skills'])) ?></p>
-    <?php else: ?><p class="muted">Not included in this analysis.</p><?php endif; ?>
-  </section>
+  <?php endif; ?>
 </div>
 
 <div class="grid grid-2">
@@ -115,17 +139,51 @@ $circ = 2 * M_PI * 52;
   </section>
 </div>
 
+<?php if (!empty($result['quick_wins'])): ?>
+<section class="panel">
+  <h2>Quick wins for this week</h2>
+  <p class="small muted">Small things, under 30 minutes each, that make you look more professional straight away.</p>
+  <ul class="checklist">
+    <?php foreach ($result['quick_wins'] as $w): ?><li><?= icon('check') ?><span><?= e($w) ?></span></li><?php endforeach; ?>
+  </ul>
+</section>
+<?php endif; ?>
+
 <section class="panel">
   <h2>Fix your profiles</h2>
   <ul class="list-clean">
-    <?php foreach (array_merge($gh['findings'] ?? [], array_filter($pr['findings'] ?? [], static fn ($f) => $f['severity'] !== 'good')) as $f): ?>
+    <?php
+    $findings = [];
+    foreach ([$gh, $pr, $li, $ps] as $src) {
+        foreach ($src['findings'] ?? [] as $f) {
+            if (($f['severity'] !== 'good' || $src === $gh) && !in_array($f['text'], array_column($findings, 'text'), true)) {
+                $findings[] = $f;
+            }
+        }
+    }
+    $order = ['high' => 0, 'medium' => 1, 'low' => 2, 'good' => 3];
+    usort($findings, static fn ($a, $b) => $order[$a['severity']] <=> $order[$b['severity']]);
+    ?>
+    <?php foreach ($findings as $f): ?>
       <li class="finding"><span class="badge <?= $sevBadge[$f['severity']] ?>"><?= $sevText[$f['severity']] ?></span><span><?= e($f['text']) ?></span></li>
     <?php endforeach; ?>
     <?php foreach ($result['profile_actions'] as $a): ?>
-      <li class="finding"><span class="badge"><?= e(ucfirst($a['area'])) ?></span><span><?= e($a['action']) ?></span></li>
+      <li class="finding"><span class="badge"><?= e($areaLabels[$a['area']] ?? ucfirst($a['area'])) ?></span><span><?= e($a['action']) ?></span></li>
     <?php endforeach; ?>
   </ul>
 </section>
+
+<?php if (!empty($result['visibility_plan'])): ?>
+<section class="panel">
+  <h2 class="row"><?= icon('megaphone') ?>Get noticed: how to market yourself</h2>
+  <p class="small muted">Learning is half the job. These keep your work in front of the people who hire. Matching tasks are in your weekly plan.</p>
+  <div class="vis-plan">
+    <?php foreach ($result['visibility_plan'] as $vp): ?>
+      <div class="vis-item"><strong><?= e($vp['channel']) ?></strong><span><?= e($vp['action']) ?></span><?php if ($vp['cadence'] !== ''): ?><span class="cadence small muted"><?= icon('clock', 'icon icon-xs') ?> <?= e($vp['cadence']) ?></span><?php endif; ?></div>
+    <?php endforeach; ?>
+  </div>
+</section>
+<?php endif; ?>
 
 <div class="grid grid-2">
   <section class="panel">
@@ -158,13 +216,16 @@ $circ = 2 * M_PI * 52;
             <span class="unit-meta"><?= count($w['tasks']) ?> tasks, <?= e((string) array_sum(array_column($w['tasks'], 'hours'))) ?> h</span></summary>
           <div class="unit-body">
             <?php foreach ($w['tasks'] as $t): ?>
-              <div class="task"><span class="badge badge-type"><?= e($t['type']) ?></span>
+              <div class="task"><span class="badge badge-type" data-type="<?= e($t['type']) ?>"><?= e($t['type']) ?></span>
                 <div><div class="task-title"><?= e($t['title']) ?></div><p class="task-desc"><?= e($t['description']) ?></p>
                   <div class="resources">
                     <?php foreach ($t['resources'] as $slug): if (!isset($catalog[$slug])) { continue; } $r = $catalog[$slug]; ?>
                       <a class="res" href="<?= e($r['url']) ?>" target="_blank" rel="noopener noreferrer"><?= icon('external') ?><span><?= e($r['title']) ?></span></a>
                     <?php endforeach; ?>
-                    <?php if (!$t['resources'] && $t['search']): foreach (array_slice(App\Services\ResourceCatalog::searchLinks($t['search']), 0, 1) as $l): ?>
+                    <?php foreach ($t['links'] ?? [] as $l): ?>
+                      <a class="res" href="<?= e($l['url']) ?>" target="_blank" rel="noopener noreferrer" title="<?= e($l['provider']) ?>"><?= icon('external') ?><span><?= e($l['title']) ?></span></a>
+                    <?php endforeach; ?>
+                    <?php if (!$t['resources'] && empty($t['links']) && $t['search'] && !in_array($t['type'], ['share', 'network', 'setup', 'apply'], true)): foreach (array_slice(App\Services\ResourceCatalog::searchLinks($t['search']), 0, 1) as $l): ?>
                       <a class="res res-search" href="<?= e($l['url']) ?>" target="_blank" rel="noopener noreferrer"><?= icon('search') ?><span><?= e($l['title']) ?></span></a>
                     <?php endforeach; endif; ?>
                   </div></div>

@@ -15,7 +15,7 @@ use Throwable;
  * Builds a report as a small state machine so no single request is long, and provider
  * rate limits (e.g. Groq free tier ~8K tokens/min) are respected:
  *
- *   step 0  collect evidence (GitHub API + profile checks)        — no AI
+ *   step 0  collect evidence (GitHub, CV, LinkedIn, portfolio pages) — no AI
  *   step 1  outline: verdict + gaps + roadmap skeleton           — 1 AI call
  *   step 2… one AI call per month with concrete tasks + resources
  *
@@ -25,23 +25,34 @@ use Throwable;
 final class ReportBuilder
 {
     /** Create a queued report from the user's current profile. Returns the report id. */
-    public static function create(array $user, string $role, int $months, int $hoursPerWeek, bool $useGithub, bool $useProfile): int
+    /**
+     * @param array $use which evidence to include: ['github' => bool, 'cv' => bool, 'linkedin' => bool, 'links' => bool]
+     */
+    public static function create(array $user, string $role, ?string $field, int $months, int $hoursPerWeek, array $use): int
     {
+        $field = Careers::fieldOf($role, $field);
+        $useLinks = !empty($use['links']);
         $inputs = [
             'target_role' => $role,
+            'field' => $field,
             'months' => $months,
             'hours_per_week' => $hoursPerWeek,
             'experience_level' => $user['experience_level'],
-            'github_username' => $useGithub ? $user['github_username'] : null,
-            'profile_text' => $useProfile ? mb_substr((string) $user['profile_text'], 0, 20000) : '',
+            'github_username' => !empty($use['github']) ? $user['github_username'] : null,
+            'profile_text' => !empty($use['cv']) ? mb_substr((string) $user['profile_text'], 0, 20000) : '',
+            'linkedin_text' => !empty($use['linkedin']) ? mb_substr((string) ($user['linkedin_text'] ?? ''), 0, 20000) : '',
+            'linkedin_url' => $useLinks ? ($user['linkedin_url'] ?? null) : null,
+            'portfolio_url' => $useLinks ? ($user['portfolio_url'] ?? null) : null,
+            'links' => $useLinks ? self::userLinks($user) : [],
         ];
         return DB::insert('reports', [
             'user_id' => $user['id'],
             'status' => 'queued',
             'progress_step' => 0,
             'progress_total' => 2 + $months,
-            'status_message' => 'Collecting your GitHub and profile data…',
+            'status_message' => 'Reading your CV, profiles and portfolio…',
             'target_role' => $role,
+            'career_field' => $field,
             'months' => $months,
             'hours_per_week' => $hoursPerWeek,
             'experience_level' => $user['experience_level'],
@@ -95,19 +106,34 @@ final class ReportBuilder
         }
     }
 
+    /** The user's saved extra links as [['platform' => …, 'url' => …], …]. */
+    public static function userLinks(array $user): array
+    {
+        $links = json_decode((string) ($user['links_json'] ?? ''), true);
+        return is_array($links) ? array_values(array_filter($links, static fn ($l) => is_array($l) && !empty($l['url']) && !empty($l['platform']))) : [];
+    }
+
     private static function collectEvidence(array $r, array $inputs): void
     {
+        $role = $inputs['target_role'];
+        $field = $inputs['field'] ?? null;
         $github = null;
         if (!empty($inputs['github_username'])) {
-            $github = (new GitHubAnalyzer())->analyze($inputs['github_username'], $inputs['target_role']);
+            $github = (new GitHubAnalyzer())->analyze($inputs['github_username'], $role, $field);
         }
-        $profile = (new ProfileAnalyzer())->analyze((string) ($inputs['profile_text'] ?? ''), $inputs['target_role']);
+        $analyzer = new ProfileAnalyzer();
+        $profile = $analyzer->analyze((string) ($inputs['profile_text'] ?? ''), $role, $field, 'cv');
+        $linkedin = $analyzer->analyze((string) ($inputs['linkedin_text'] ?? ''), $role, $field, 'linkedin');
+        $presence = (new PresenceAnalyzer())->analyze($inputs['portfolio_url'] ?? null, $inputs['links'] ?? [], $inputs['linkedin_url'] ?? null, $inputs['github_username'] ?? null, $role, $field);
         $inputs['github'] = $github;
         $inputs['profile'] = $profile;
+        $inputs['linkedin'] = $linkedin;
+        $inputs['presence'] = $presence;
         DB::update('reports', [
             'inputs_json' => json_encode($inputs, JSON_UNESCAPED_UNICODE),
             'github_score' => $github['score'] ?? null,
             'profile_score' => $profile['score'],
+            'presence_score' => $presence['score'],
             'progress_step' => 1,
             'status_message' => 'Writing your verdict and roadmap outline…',
         ], 'id = ?', [$r['id']]);
@@ -153,9 +179,9 @@ final class ReportBuilder
             self::finish($r);
             return;
         }
-        $catalog = ResourceCatalog::forRole($inputs['target_role'], $inputs['experience_level'], 40);
+        $catalog = ResourceCatalog::forRole($inputs['target_role'], $inputs['experience_level'], 40, $inputs['field'] ?? null);
         // After a "too large" error, ask for fewer tasks per week.
-        $tasksPerWeek = (int) $r['attempts'] > 0 ? 2 : 3;
+        $tasksPerWeek = (int) $r['attempts'] > 0 ? 3 : 5;
         [$system, $user] = CareerAnalyzer::monthPrompt($inputs, $out, $index, $catalog, $tasksPerWeek);
         $res = AiManager::json(
             $system,
@@ -165,7 +191,7 @@ final class ReportBuilder
             (int) $r['user_id'],
             (int) $r['id']
         );
-        foreach ($res['data']['weeks'] as $w => $tasks) {
+        foreach (self::dropDeadLinks($res['data']['weeks']) as $w => $tasks) {
             $out['roadmap'][$index]['weeks'][$w]['tasks'] = $tasks;
         }
         $out['roadmap'][$index]['detailed'] = true;
@@ -180,6 +206,31 @@ final class ReportBuilder
         if ($index + 1 >= $total) {
             self::finish(DB::one('SELECT * FROM reports WHERE id = ?', [$r['id']]));
         }
+    }
+
+    /** Check every AI-suggested link (in parallel, cached) and remove the ones that do not open. */
+    private static function dropDeadLinks(array $weeks): array
+    {
+        $urls = [];
+        foreach ($weeks as $tasks) {
+            foreach ($tasks as $t) {
+                foreach ($t['links'] ?? [] as $l) {
+                    $urls[] = $l['url'];
+                }
+            }
+        }
+        if ($urls === [] || !env_bool('LINK_CHECK', true)) {
+            return $weeks;
+        }
+        $alive = WebLinks::check($urls);
+        foreach ($weeks as &$tasks) {
+            foreach ($tasks as &$t) {
+                $t['links'] = array_values(array_filter($t['links'] ?? [], static fn ($l) => $alive[$l['url']] ?? false));
+            }
+            unset($t);
+        }
+        unset($tasks);
+        return $weeks;
     }
 
     private static function finish(array $r): void

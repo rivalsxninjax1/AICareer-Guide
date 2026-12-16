@@ -18,7 +18,7 @@ final class DashboardController extends Controller
         $history = DB::all("SELECT readiness_score, created_at FROM reports WHERE user_id = ? AND status = 'ready' ORDER BY id DESC LIMIT 6", [$user['id']]);
 
         $setup = [
-            'profile' => !empty($user['github_username']) || mb_strlen((string) $user['profile_text']) >= 50,
+            'profile' => !empty($user['github_username']) || mb_strlen((string) $user['profile_text']) >= 50 || mb_strlen((string) ($user['linkedin_text'] ?? '')) >= 50 || !empty($user['portfolio_url']) || !empty($user['target_role']),
             'analysis' => (bool) DB::value("SELECT 1 FROM reports WHERE user_id = ? AND status = 'ready' LIMIT 1", [$user['id']]),
             'path' => (bool) $path,
             'reminders' => (bool) DB::value('SELECT 1 FROM push_subscriptions WHERE user_id = ? LIMIT 1', [$user['id']]) || (int) $user['email_reminders'] === 1,

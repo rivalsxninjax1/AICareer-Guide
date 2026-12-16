@@ -11,10 +11,15 @@
   <section class="panel">
     <h2>Public profile</h2>
     <dl class="dl">
-      <dt>Target role</dt><dd><?= e($u['target_role'] ?: '—') ?></dd>
+      <dt>Target role</dt><dd><?= e($u['target_role'] ?: '—') ?><?php if ($u['target_role']): ?> <span class="small muted">(<?= e(App\Services\Careers::get($u['target_role'], $u['career_field'])['field_label']) ?>)</span><?php endif; ?></dd>
       <dt>Experience</dt><dd><?= e(ucfirst($u['experience_level'])) ?>, <?= (int) $u['hours_per_week'] ?> h/week</dd>
       <dt>GitHub</dt><dd><?php if ($u['github_username']): ?><a href="https://github.com/<?= e($u['github_username']) ?>" target="_blank" rel="noopener noreferrer">github.com/<?= e($u['github_username']) ?></a><?php else: ?>—<?php endif; ?></dd>
       <dt>LinkedIn</dt><dd><?php if ($u['linkedin_url']): ?><a href="<?= e($u['linkedin_url']) ?>" target="_blank" rel="noopener noreferrer"><?= e(preg_replace('#^https://(www\.)?#', '', $u['linkedin_url'])) ?></a><?php else: ?>—<?php endif; ?></dd>
+      <dt>Portfolio</dt><dd><?php if (!empty($u['portfolio_url'])): ?><a href="<?= e($u['portfolio_url']) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e(preg_replace('#^https://(www\.)?#', '', $u['portfolio_url'])) ?></a><?php else: ?>—<?php endif; ?></dd>
+      <?php foreach (App\Services\ReportBuilder::userLinks($u) as $l): ?>
+      <dt><?= e(App\Services\WebLinks::PLATFORM_LABELS[$l['platform']] ?? 'Link') ?></dt><dd><a href="<?= e($l['url']) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e(mb_strimwidth(preg_replace('#^https://(www\.)?#', '', $l['url']), 0, 48, '…')) ?></a></dd>
+      <?php endforeach; ?>
+      <dt>CV / LinkedIn text</dt><dd><?= mb_strlen((string) $u['profile_text']) >= 50 ? 'CV added' : 'No CV' ?>, <?= mb_strlen((string) ($u['linkedin_text'] ?? '')) >= 50 ? 'LinkedIn added' : 'no LinkedIn' ?> <span class="small muted">(content stays private)</span></dd>
       <dt>Time zone</dt><dd><?= e($u['timezone']) ?></dd>
     </dl>
   </section>

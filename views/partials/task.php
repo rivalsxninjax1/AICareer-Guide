@@ -20,7 +20,7 @@ $next = $task['status'] === 'done' ? 'todo' : 'done';
   <div>
     <div class="task-title"><?= e($task['title']) ?></div>
     <div class="task-meta">
-      <span class="badge badge-type"><?= e($task['type']) ?></span>
+      <span class="badge badge-type" data-type="<?= e($task['type']) ?>"><?= e($task['type']) ?></span>
       <span><?= icon('clock', 'icon icon-xs') ?> <?= e(rtrim(rtrim(number_format((float) $task['estimated_hours'], 1), '0'), '.')) ?> h</span>
       <?php if ($task['due_date']): ?>
         <span class="<?= $overdue ? 'overdue' : '' ?>"><?= $overdue ? 'Overdue: ' : 'Due ' ?><?= e(nice_date($task['due_date'])) ?></span>

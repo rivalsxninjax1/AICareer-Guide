@@ -13,6 +13,8 @@ use RuntimeException;
  */
 final class GitHubAnalyzer
 {
+    private ?string $field = null;
+
     private const API = 'https://api.github.com';
 
     public static function validUsername(string $u): bool
@@ -30,8 +32,9 @@ final class GitHubAnalyzer
         return ltrim($input, '@');
     }
 
-    public function analyze(string $username, string $role): array
+    public function analyze(string $username, string $role, ?string $field = null): array
     {
+        $this->field = $field;
         if (!self::validUsername($username)) {
             throw new RuntimeException('That GitHub username is not valid.');
         }
@@ -155,7 +158,7 @@ final class GitHubAnalyzer
     /** Deterministic scoring. Max: activity 25, original work 20, docs 20, presentation 15, relevance 20. */
     private function score(array $m, string $role, bool $hasRepos): array
     {
-        $roleLangs = Careers::get($role)['languages'];
+        $roleLangs = Careers::get($role, $this->field)['languages'];
         $daysSince = $m['days_since_last_push'];
 
         $activity = min(20, $m['active_days_90']) + ($daysSince !== null && $daysSince <= 30 ? 5 : ($daysSince !== null && $daysSince <= 90 ? 2 : 0));
